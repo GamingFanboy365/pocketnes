@@ -868,7 +868,7 @@ mmc5_ext_off:
 	bl mmc5chr		@normal BG and sprite banks
 	ldmfd sp!,{r3-r5,addy,pc}
 
-mmc5_unpatch:	@put display_bg back.  Changes r0-r2.  (cart.s calls this for every game)
+mmc5_unpatch:	@put display_bg back.  Changes r0-r2.  (cart.s does the same for every game: display_bg_unpatch, map9.s)
 	ldr r0,=display_bg
 	adr r1,display_bg_start
 	ldmia r1,{r1,r2}

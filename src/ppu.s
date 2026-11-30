@@ -682,17 +682,6 @@ _ZZZ4 = (render_recent_tiles-_render_recent_tiles-8)/4
 	.endif	
 	.endif
 
-	.if USE_BG_CACHE
-	ldr r1,=writeBG_mapper_9_mod
-	ldrb_ r0,mapper_number
-	cmp r0,#9
-	cmpne r0,#10
-	
-	mov r0,#0xEA000000  @B
-	orr r0,r0,#(writeBG_mapper_9_checks-writeBG_mapper_9_mod)/4-2
-	ldrne r0,nop_instruction
-	str r0,[r1]
-	.endif
 	
 	bx lr
 
@@ -4582,9 +4571,6 @@ VRAM_name0:	@(2000-23ff)
 writeBG:
 	bic addy,addy,#0xFC00
 	strb r0,[r1,addy]
-writeBG_mapper_9_mod:
-	nop
-writeBG_mapper_9_mod_return:
 writeBG_bg_cache_full_mod:
 	@Self-Modify code: replace with bx lr if bg cache is full
 	add addy,addy,r2
@@ -4677,20 +4663,6 @@ VRAM_name3:	@(2c00-2fff)
 
 
 
-writeBG_mapper_9_checks:
-	b_long writeBG_mapper_9_checks_
-	.pushsection .text, "ax", %progbits
-writeBG_mapper_9_checks_:
-	cmp r0,#0xFD
-	blt_long writeBG_mapper_9_mod_return
-	cmp addy,#0x3C0
-	bge_long writeBG_mapper_9_mod_return
-	stmfd sp!,{r0,r2,addy,lr}
-	add addy,addy,addy
-	bl_long mapper9BGcheck
-	ldmfd sp!,{r0,r2,addy,lr}
-	b_long writeBG_mapper_9_mod_return
-	.popsection
 
 	.else
 @----------------------------------------------------------------------------
@@ -4709,13 +4681,7 @@ writeBG:		@loadcart jumps here
 	and r1,r1,#0xf000
 	orr r1,r0,r1
 	strh r1,[r2,addy]	@write tile#
-		cmp r0,#0xfd	@mapper 9 shit..
-		bxlt lr
-		ldrb_ r1,mapper_number
-		cmp r1,#9
-		cmpne r1,#10
-		bxne lr
-		b_long mapper9BGcheck
+	bx lr
 writeattrib:
 	stmfd sp!,{r3,r4,lr}
 

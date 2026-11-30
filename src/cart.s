@@ -462,10 +462,7 @@ lc2:
 	bl PPU_reset
 	ldr r0,=_nes_chr_map	@sprites use the normal CHR page list (MMC5 changes this)
 	str_ r0,sprite_chr_map
-	.if LESSMAPPERS
-	.else
-	bl_long mmc5_unpatch	@(MMC5 extended attributes patch display_bg)
-	.endif
+	bl_long display_bg_unpatch	@(MMC5 extended attributes and MMC2 patch display_bg)
 	bl IO_reset
 	bl Sound_hardware_reset
 	bl sound_reset
@@ -1764,6 +1761,10 @@ bg_reload_commit_frame:
 	mov r0,#0
 	strh r0,[r4,#0]			@bg_frame_used = 0, bg_reload_count = 0
 	str r0,[r4,#4]			@bg_slot_end_line = 0
+	ldrb_ r0,mapper_number
+	cmp r0,#9
+	cmpne r0,#10
+	bleq_long mm2_spr_latch		@MMC2/MMC4 sprite banks (map9.s)
 	ldmfd sp!,{r2,r4-r9,r12,pc}
 
 	global_func bg_reload_prepare_vblank
@@ -1780,6 +1781,8 @@ bg_reload_prepare_vblank:
 	bics r1,r1,r2
 	ldrneb_ r1,mapper_number
 	cmpne r1,#5
+	cmpne r1,#9		@(MMC2/MMC4 decode into char blocks 2-3, map9.s)
+	cmpne r1,#10
 	beq 0f
 	ldr r1,=rom_is_compressed
 	ldr r1,[r1]
@@ -1977,6 +1980,7 @@ last_spr_scale_mode:
  nesword3	.req r12
  mask		.req lr	@0xFF
 
+	.global render_tiles
 render_tiles:
 	@in: r2 = chr_decode, r3 = tilecount, r4 = nesptr, r5 = agbptr
 	@regs: r0=dest0, r1=dest1, r6=dest2, r7=pixels0, r8=pixels1, r9=nesword0, r10=nesword1, r11=nesword2, r12=nesword3

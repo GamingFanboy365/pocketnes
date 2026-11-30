@@ -679,6 +679,10 @@ void restore_variables_for_loadstate()
 	{
 		mapper40_restore();	//its copies of the PRG ROM (map40.s)
 	}
+	if (mapper_number == 9 || mapper_number == 10)
+	{
+		mmc2_restore();	//BG CHR cache, sprite pages and display_bg patch (map9.s)
+	}
 	
 	lastbank= memmap_tbl[ (((u32)m6502_pc) & PRG_BANK_MASK) / (1024*PRG_BANK_SIZE)];
 	m6502_pc= (u8*)((u32)oldpc+(u32)lastbank);
