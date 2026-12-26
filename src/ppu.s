@@ -533,6 +533,7 @@ PPU_reset:	@called with CPU reset
 	strb_ r0,ppuctrl0	@NMI off
 	strb_ r0,ppuctrl1	@screen off
 	strb_ r0,inside_vblank
+	strb_ r0,oam_addr
 
 	@might get rid of these, throw them into the master reset code
 	str_ r0,screen_off_hook1
@@ -1858,7 +1859,6 @@ canary2_fail:
 	ldmfd sp!,{pc}
 
 scale75:
-	stmfd sp!,{r10,lr}
 	@r7 = src_xy, r8 = src_dispcnt, r9 = src_bg0cnt
 	@r4 = dest_xy (8B/line), r5 = dest_dispcnt (2B/line), r6 = dest_bg0cnt (4B/line)
 	@r11 = S (NES scanline), r12 = S-D
@@ -1873,7 +1873,8 @@ scale75:
 	ldr_ r6,dma3buff
 	
 	mov r12,r11
-	add r10,r4,#160*8  @dma0buff + 160 * 8
+	add r0,r4,#160*8  @dma0buff + 160 * 8
+	stmfd sp!,{r0,lr}	@(on the stack: r10 is globalptr, the loop needs it)
 	
 	add r8,r8,r11,lsl#1
 	add r9,r9,r11,lsl#1
@@ -2413,6 +2414,9 @@ turn_screen_off:
 
 	stmfd sp!,{r3,r4,r5,lr}
 	
+	@rendering leaves OAMADDR at 0 (with the screen off it keeps its value)
+	strb_ m6502_a,oam_addr
+	
 	@call the MMC3 screen-off hook if it exists
 	ldr_ r0,screen_off_hook1
 	movs r0,r0
@@ -2749,10 +2753,11 @@ scale75_even_loop:
 	subs r3,r3,#1
 	bpl 0b
 
-	cmp r4,r10
+	ldr r0,[sp]			@end of dma0buff
+	cmp r4,r0
 	blt scale75_even_loop
 scale75_exit:
-	ldmfd sp!,{r10,pc}
+	ldmfd sp!,{r0,pc}
 
 check_spr_scale_mode:
 	ldr r0,=_scaling
@@ -3517,7 +3522,8 @@ dma_W:	@(4014)		sprite DMA transfer
 	mov r1,#1
 	strb_ r1,nesoamdirty
 	
-	and r1,r0,#0xe0
+	ands r1,r0,#0xe0
+	andeq r0,r0,#0x07		@$0800-$1FFF mirror the 2KB of RAM
 	ldr addy,[m6502_mmap,r1,lsr#3]
 	and r0,r0,#0xff
 	add r1,addy,r0,lsl#8	@addy=DMA source
@@ -4789,7 +4795,7 @@ VRAM_name3:	@(2c00-2fff)
 VRAM_pal:	@write to VRAM palette area ($3F00-$3F1F)
 @----------------------------------------------------------------------------
 	cmp addy,#0x3f00
-	bmi VRAM_name3
+	ldrmi pc,[r2,#11*4]	@$3C00-$3EFF: same as $2C00 (r2=vram_write_tbl)
 
 	mov r1,#1
 	strb_ r1,palette_dirty
