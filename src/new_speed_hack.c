@@ -206,6 +206,7 @@ static const u8 *find_hack(const u8 *start_pc, const u8 *branchpc, const u8 *las
 	const u8 *pc=start_pc;
 	if (start_pc==NULL) return NULL;
 	int reads_ppu_status=0;
+	int reads_apu_status=0;
 	while (pc<branchpc)
 	{
 		//check if an instruction disqualifies
@@ -257,6 +258,7 @@ static const u8 *find_hack(const u8 *start_pc, const u8 *branchpc, const u8 *las
 			if (iswrite<2)  //is a read, or "Math on A is okay"
 			{
 				if (addr>=0x2000 && addr<0x4000 && (addr&7)==2) reads_ppu_status=1;
+				if (addr==0x4015) reads_apu_status=1;
 				if (addr>=0x2000 && addr<0x4000 && (addr&7)==7) return NULL;	//$2007 reads advance the VRAM address
 				last_instruction_was_increment = 0;
 				if (num_reads==MAX_READS) return NULL;
@@ -336,8 +338,9 @@ out_loop:
 		hack->hack_pc=branchpc;
 		hack->num_incs=num_incs;
 		total_cycles*=3;
-		hack->cycles_per_iteration=total_cycles;
 		hack->divider=(u32)((u64)0x100000000LL/(u64)total_cycles)+1;
+		if (reads_apu_status) total_cycles|=HACK_POLLS_APU;
+		hack->cycles_per_iteration=total_cycles;
 	}
 	memcpy32(&SPEEDHACK_INCS[hacknum*16],&incs[0],16*sizeof(u16));
 	return branchpc;

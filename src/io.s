@@ -127,12 +127,16 @@ si3:	strb r0,[r3],#1
 	bx lr
 si1:
 	mov   r0,#0x00c00000		@0.75
-	mov   r1,#0xf3000000		@-16*0.75
+	ldrb_ r1,windowtop_scaled6_8	@top line of the picture: 16, or less if the player moved it down
+	sub r1,r1,r1,lsr#2		@*0.75
+	mvn r1,r1			@one line higher
+	mov r1,r1,lsl#24
+	mov r10,#260			@entries (YSCALE_LOOKUP has room for 264)
 @	ldrhi r1,=0xeec00000		@-16*0.75 was 0xf5000000  ;FIXME: find good value for this
 si4:	mov r2,r1,lsr#24
 	strb r2,[r3],#1
 	add r1,r1,r0
-	cmp r2,#0xb4
+	subs r10,r10,#1
 	bne si4
 	
 	ldmfd sp!,{r10,lr}
@@ -329,7 +333,7 @@ empty_io_w_hook:
 	.word empty_W
 
 
-.pushsection .vram1, "ax", %progbits
+.pushsection .text, "ax", %progbits	@(once a frame, VRAM is for code that needs speed)
 
 dulr2rldu: .byte 0x00,0x80,0x40,0xc0, 0x10,0x90,0x50,0xd0, 0x20,0xa0,0x60,0xe0, 0x30,0xb0,0x70,0xf0
 ssba2ssab: .byte 0x00,0x02,0x01,0x03, 0x04,0x06,0x05,0x07, 0x08,0x0a,0x09,0x0b, 0x0c,0xe0,0xd0,0x0f
@@ -397,7 +401,9 @@ no4scr:
 	strneb_ r0,joy1state
 	ands r0,r0,#0		@Z=1
 	mov pc,r6
+.popsection
 
+.pushsection .vram1, "ax", %progbits
 @----------------------------------------------------------------------------
 joy0_W:		@4016
 @----------------------------------------------------------------------------

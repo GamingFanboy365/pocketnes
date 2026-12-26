@@ -35,6 +35,7 @@
 	global_func mirrorchange
 	.global _nes_chr_map
 	.global _agb_real_bg_map
+	.global _agb_bg_map
 	global_func loadcart_asm
 	global_func hardreset
 	global_func map67_
@@ -193,6 +194,7 @@ mappertbl:
 	.byte 87
 	.byte 88
     .byte 89
+	.byte 90
 	.byte 92
 	.byte 93
 	.byte 94
@@ -297,6 +299,7 @@ mappertbl2:
 	.word mapper87init	@87
 	.word mapper88init	@88
     .word mapper89init	@89
+	.word mapper90init	@90
 	.word mapper92init	@92
 	.word mapper93init	@93
 	.word mapper94init	@94
@@ -385,18 +388,18 @@ loadcart_asm: @called from C
 	bl_long bg_reload_reset
 @	bl_long chr01234567_
 
-	ldr_ r4,nes_chr_map
-	ldr_ r5,nes_chr_map+4
-@	str r4,old_chr_map
-@	str r4,new_chr_map
-@	str r5,old_chr_map+4
-@	str r5,new_chr_map+4
-
-	ldr_ r2,vrommask		@if vromsize=0
-	tst r2,#0x80000000
-	bpl lc2
-	str_ r4,agb_bg_map		@setup BG map so it won't change
+	@CHR-RAM without banks: the tile drawing code (ppu.s) always puts $0000-$0FFF in BG
+	@slot 0 and $1000-$1FFF in slot 1, so give those groups their slots now.  If they
+	@were handed out on demand, a savestate whose BG is at $1000 would get slot 0.
+	ldrb_ r2,bankable_vrom
+	movs r2,r2
+	bne lc2
+	ldr r4,=0x03020100
+	ldr r5,=0x07060504
+	str_ r4,agb_bg_map
 	str_ r5,agb_bg_map+4
+	ldr r0,=0x0c080400		@slot 0 newest ... slot 3 oldest
+	str_ r0,bg_recent
 lc2:
 	mov m6502_pc,#0		@(eliminates any encodePC errors during mapper*init)
 	str_ m6502_pc,lastbank
@@ -745,7 +748,8 @@ mirrorchange:
 
 	adr_ r1,vram_map+32
 	ldmia r0!,{r2-r5}
-	stmia r1,{r2-r5}
+	stmia r1!,{r2-r5}
+	stmia r1,{r2-r5}	@$3000-$3FFF
 	adr_ r1,vram_write_tbl+8*4
 	ldmia r0!,{r2-r5}
 	stmia r1!,{r2-r5}
@@ -1572,7 +1576,7 @@ notcached_vram1:
 	str r0,[r6,r7]			@save new group
 	cmp r12,#16
 	bhs 2f
-	add r6,r4,#0x27000
+	ldr r6,=bg_reload_queue
 	add r6,r6,r12,lsl#3		@&bg_reload_queue[bg_reload_count]
 	add r2,r4,#4
 	ldrb r2,[r2,r3]			@prev_end = bg_slot_end_line[slot]
@@ -1617,7 +1621,7 @@ bank_search_vram1:
 	subs r7,r7,#1
 	bne 0b
 	@Is old_bank already in bg_victim_map[0..31]?
-	ldr r3,=0x02028220
+	ldr r3,=bg_victim_map
 	mov r7,#32
 1:
 	ldrb r12,[r3],#1
@@ -1626,7 +1630,7 @@ bank_search_vram1:
 	subs r7,r7,#1
 	bne 1b
 	@Store old_bank into victim slot bg_victim_cursor
-	ldr r3,=0x02028220
+	ldr r3,=bg_victim_map
 	ldrb r7,[r3,#32]		@bg_victim_cursor (0..31)
 	strb r4,[r3,r7]
 	add r12,r7,#1
@@ -1660,7 +1664,7 @@ bank_search_loop_vram1:
 	ldrb r7,[r4,#96]
 	cmp r7,#0
 	bxeq lr
-	ldr r3,=0x02028220
+	ldr r3,=bg_victim_map
 	mov r7,#32
 victim_search_loop_vram1:
 	ldrb r4,[r3],#1
@@ -1710,12 +1714,13 @@ bg_reload_reset:
 	subs r2,r2,#4
 	bne 0b
 	mvn r1,#0
-	strb r1,[r0,#0x38]		@last_spr_scale_mode = 0xFF
+	ldr r0,=last_spr_scale_mode
+	strb r1,[r0]
 bg_victim_reset:
 	ldr r0,=bg_reload_state
 	mvn r1,#0
 	strb r1,[r0,#95]		@bg_reload_state[95] = 0xFF (initialized magic)
-	ldr r0,=0x02028220
+	ldr r0,=bg_victim_map
 	mov r2,#32
 1:
 	str r1,[r0],#4
@@ -1745,7 +1750,7 @@ bg_reload_commit_frame:
 	ldr r2,[r4,#24]			@bg_recent_init
 	str_ r2,bg_recent
 	@copy bg_reload_queue to dma_bg_reload_queue (2 entries per iteration)
-	add r6,r4,#0x27000
+	ldr r6,=bg_reload_queue
 	add r8,r6,#0x80
 2:
 	ldmia r6!,{r0,r1,r2,r3}
@@ -1801,10 +1806,13 @@ bg_reload_prepare_vblank:
 	adrl_ r7,agb_bg_map_requested
 	ldmia r6,{r0,r1,r2,r3}
 	stmia r7,{r0,r1,r2,r3}
-	ldr r7,=0x02028194		@active_bg_reloads_ext
-	sub r6,r7,#0x80			@dma_bg_reload_queue_ext
+	ldr r7,=active_bg_reloads
+	sub r6,r7,#0x80			@dma_bg_reload_queue
 	ldrb_ r8,emuflags+1
 	ldrb_ r9,windowtop
+	ldrb_ r0,windowtop_scaled6_8
+	cmp r8,#SCALED
+	subhs r9,r0,r0,lsr#2		@scaled: 12, or less if the picture was moved down
 1:
 	ldrb r0,[r6,#0]			@slot
 	ldrb r1,[r6,#1]			@prev_end (NES scanline)
@@ -1813,14 +1821,14 @@ bg_reload_prepare_vblank:
 	@Convert r1 (prev_end) and r2 (start_line) to GBA scanline
 	cmp r8,#SCALED
 	bcc 2f
-	@Scaled: gba = (nes * 3) >> 2 - 12
+	@Scaled: gba = (nes * 3) >> 2 - r9
 	add r1,r1,r1,lsl#1
 	mov r1,r1,lsr#2
-	subs r1,r1,#12
+	subs r1,r1,r9
 	movlt r1,#0
 	add r2,r2,r2,lsl#1
 	mov r2,r2,lsr#2
-	subs r2,r2,#12
+	subs r2,r2,r9
 	movlt r2,#0
 	b 3f
 2:
@@ -1859,7 +1867,7 @@ bg_reload_arm_vcount:
 	bxne lr
 	mov r6,#1
 	strb r6,[r4,#99]
-	ldr r6,=0x02028194
+	ldr r6,=active_bg_reloads
 	ldrb r2,[r6,#1]
 	orr r5,r5,#0x20
 	strb r5,[r3]
@@ -1880,7 +1888,7 @@ bg_vcount_handler:
 	stmfd sp!,{r3-r11,lr}
 	ldr globalptr,=GLOBAL_PTR_BASE
 	ldr r4,=bg_reload_state
-	ldr r7,=0x02028194
+	ldr r7,=active_bg_reloads
 0:
 	ldrb r8,[r4,#98]		@active_bg_reload_idx
 	ldrb r9,[r4,#97]		@active_bg_reload_count
@@ -1902,7 +1910,7 @@ bg_vcount_handler:
 	add r5,r5,r0,lsl#14		@0x06000000 + slot * 0x4000
 	bl_long im_lazy
 	ldr r4,=bg_reload_state
-	ldr r7,=0x02028194
+	ldr r7,=active_bg_reloads
 1:
 	ldrb r8,[r4,#98]
 	ldrb r9,[r4,#97]
@@ -1939,16 +1947,26 @@ bg_vcount_handler:
 	.global active_bg_reloads
 	.global bg_victim_map
 	.global last_spr_scale_mode
+	.global redraw_all_tiles
 bg_reload_state:
 	.skip 100
 agb_bg_map_req_init:
 	.skip 16
+@These three stay in this order: 16 entries of 8 bytes each
+bg_reload_queue:
+	.skip 0x80
+dma_bg_reload_queue:
+	.skip 0x80
 active_bg_reloads:
-	.skip 32
+	.skip 0x80
 bg_victim_map:
-	.skip 8
-last_spr_scale_mode:
+	.skip 32
+bg_victim_cursor:	@(must follow bg_victim_map)
 	.skip 4
+last_spr_scale_mode:
+	.skip 1
+redraw_all_tiles:
+	.skip 3
 	.popsection
 @	mov pc,lr
 

@@ -657,6 +657,7 @@ void prepare_variables_for_savestate()
 	
 	//Messes up the Timeout table, so there are no internal pointers saved  (we un-mess it up later)
 	encode_timeouts();
+	bigchr_encode();	//CHR over 256K: real page numbers
 }
 void restore_variables_for_loadstate()
 {
@@ -668,6 +669,7 @@ void restore_variables_for_loadstate()
 	update_cache();
 	build_chr_decode();
 	#else
+	bigchr_decode();
 	rebankswitch();
 	#endif
 	if (mapper_number == 5)

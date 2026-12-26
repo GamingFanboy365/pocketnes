@@ -46,6 +46,9 @@ with open(out_file, "wb") as f_out:
 
         nes_data, fixed_mapper = fix_header(nes_data)
 
+        # Games must start at a multiple of 4: the GBA can't read unaligned words
+        nes_data += bytes(-len(nes_data) % 16)
+
         # Extract filename without extension for the ROM menu title
         game_name = os.path.basename(nes_file).replace(".nes", "")
         

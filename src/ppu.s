@@ -133,8 +133,11 @@
 	.global ppustate
 	global_func writeBG
 	.global wtop
+	.global wtop_scaled6_8
 	.global gammavalue
 	global_func ctrl0_W
+	global_func vmaddr_W_screen_off
+	.global PPU_write_tbl
 	global_func ctrl1_W
 	global_func newX
 	global_func newY
@@ -530,6 +533,7 @@ PPU_reset:	@called with CPU reset
 	strb_ r0,ppuctrl0	@NMI off
 	strb_ r0,ppuctrl1	@screen off
 	strb_ r0,inside_vblank
+	strb_ r0,oam_addr
 
 	@might get rid of these, throw them into the master reset code
 	str_ r0,screen_off_hook1
@@ -563,6 +567,8 @@ PPU_reset:	@called with CPU reset
 	str r0,[r1],#4
 	ldr r0,=vmaddr_W_screen_off
 	str r0,[r1],#4
+	ldr r0,=ctrl0_W		@(MMC3 has its own)
+	str r0,[r1,#-7*4]
 
 @	bl reset_buffers
 	
@@ -827,6 +833,11 @@ nes_chr_update:
 	ldmfd sp!,{r0-addy,pc}
 	
 store_recent_tiles:
+	ldr r1,=redraw_all_tiles
+	ldrb r0,[r1]
+	movs r0,r0
+	bne_long mark_all_tiles_dirty
+mark_all_tiles_dirty_back:
 	@first - check if any tiles are dirty
 	ldr d_rows,=dirty_rows
 	ldmia d_rows,{r0-r7}
@@ -911,6 +922,27 @@ storetileloop:
 	movs r0,r0
 	bne storetileloop
 	b backto_updaterow_loop
+
+	.pushsection .text, "ax", %progbits
+mark_all_tiles_dirty:
+	@(scaling mode or sprite size changed, see check_spr_scale_mode)  in: r1=redraw_all_tiles
+	mov r0,#0
+	strb r0,[r1]
+	stmfd sp!,{lr}
+	@The 4 bytes between dirty_tiles and dirty_rows must stay 0: they are what stops
+	@storetileloop after tile 511.
+	ldr r0,=dirty_tiles
+	mvn r1,#0
+	mov r2,#512
+	bl_long memset32
+	ldr r0,=dirty_rows
+	mvn r1,#0
+	mov r2,#32
+	bl_long memset32
+	ldmfd sp!,{lr}
+	b_long mark_all_tiles_dirty_back
+	.pool
+	.popsection
 
 	.pushsection .text, "ax", %progbits
 updatetiles_done:
@@ -1827,7 +1859,6 @@ canary2_fail:
 	ldmfd sp!,{pc}
 
 scale75:
-	stmfd sp!,{r10,lr}
 	@r7 = src_xy, r8 = src_dispcnt, r9 = src_bg0cnt
 	@r4 = dest_xy (8B/line), r5 = dest_dispcnt (2B/line), r6 = dest_bg0cnt (4B/line)
 	@r11 = S (NES scanline), r12 = S-D
@@ -1842,7 +1873,8 @@ scale75:
 	ldr_ r6,dma3buff
 	
 	mov r12,r11
-	add r10,r4,#160*8  @dma0buff + 160 * 8
+	add r0,r4,#160*8  @dma0buff + 160 * 8
+	stmfd sp!,{r0,lr}	@(on the stack: r10 is globalptr, the loop needs it)
 	
 	add r8,r8,r11,lsl#1
 	add r9,r9,r11,lsl#1
@@ -2382,6 +2414,9 @@ turn_screen_off:
 
 	stmfd sp!,{r3,r4,r5,lr}
 	
+	@rendering leaves OAMADDR at 0 (with the screen off it keeps its value)
+	strb_ m6502_a,oam_addr
+	
 	@call the MMC3 screen-off hook if it exists
 	ldr_ r0,screen_off_hook1
 	movs r0,r0
@@ -2718,12 +2753,15 @@ scale75_even_loop:
 	subs r3,r3,#1
 	bpl 0b
 
-	cmp r4,r10
+	ldr r0,[sp]			@end of dma0buff
+	cmp r4,r0
 	blt scale75_even_loop
 scale75_exit:
-	ldmfd sp!,{r10,pc}
+	ldmfd sp!,{r0,pc}
 
-check_spr_scale_mode:
+.pushsection .text, "ax", %progbits
+ .align
+check_spr_scale_mode:	@(once a frame, in vblank)  changes r0-r2
 	ldr r0,=_scaling
 	ldrb r0,[r0]
 	and r0,r0,#3
@@ -2744,11 +2782,18 @@ check_spr_scale_mode:
 	str r0,[r1,#4]
 	str r0,[r1,#8]
 	str r0,[r1,#12]
-	ldr r1,=_agb_real_bg_map
-	str r0,[r1,#0]
-	str r0,[r1,#4]
-	str r0,[r1,#8]
-	str r0,[r1,#12]
+	@MMC2/MMC4 and MMC5 extended attributes (display_bg patched, map9.s and map5.s) draw
+	@the BG tiles themselves, whatever the sprite size: forgetting the pages here would
+	@load page $FE over them.
+	ldr r1,=display_bg
+	ldr r1,[r1]
+	ldr r2,=0xE51FF004	@ldr pc,[pc,#-4]
+	cmp r1,r2
+	ldrne r1,=_agb_real_bg_map
+	strne r0,[r1,#0]
+	strne r0,[r1,#4]
+	strne r0,[r1,#8]
+	strne r0,[r1,#12]
 	ldr r1,=bg_reload_state
 	mov r2,#0
 	strb r2,[r1,#95]
@@ -2756,14 +2801,15 @@ check_spr_scale_mode:
 	ldrb_ r1,has_vram
 	cmp r1,#0
 	bxeq lr
-	stmfd sp!,{lr}
-	ldr r0,=dirty_tiles
-	mvn r1,#0
-	mov r2,#512+32
-	bl_long memset32
+	@CHR-RAM: every tile has to be drawn again.  This is the vblank interrupt, and it
+	@may have stopped store_recent_tiles half way, so only leave a note for it.
 	mov r0,#1
+	ldr r1,=redraw_all_tiles
+	strb r0,[r1]
 	strb_ r0,okay_to_run_nes_chr_update_this_frame
-	ldmfd sp!,{pc}
+	bx lr
+ .pool
+.popsection
 
 
 
@@ -2979,11 +3025,14 @@ run_palette:
 	mov r4,#0			@32-bit accumulator to avoid byte writes
 	bcc run_palette_unscaled
 	@scaled
+	ldrb_ r5,windowtop_scaled6_8
+	sub r5,r5,r5,lsr#2
+	add r5,r5,#1	@normally 12 (screen clips at 16), but subtract 1 extra scanline
 0:
 	ldrb r3,[r2,#-1]!
 	add r3,r3,r3,lsl#1
 	mov r3,r3,lsr#2
-	subs r3,r3,#13 @normally 12 (screen clips at 16), but subtract 1 extra scanline
+	subs r3,r3,r5
 	movle r3,#0
 	cmp r3,#SCREEN_HEIGHT-1
 	movge r3,#SCREEN_HEIGHT-1
@@ -3484,7 +3533,8 @@ dma_W:	@(4014)		sprite DMA transfer
 	mov r1,#1
 	strb_ r1,nesoamdirty
 	
-	and r1,r0,#0xe0
+	ands r1,r0,#0xe0
+	andeq r0,r0,#0x07		@$0800-$1FFF mirror the 2KB of RAM
 	ldr addy,[m6502_mmap,r1,lsr#3]
 	and r0,r0,#0xff
 	add r1,addy,r0,lsl#8	@addy=DMA source
@@ -4756,7 +4806,7 @@ VRAM_name3:	@(2c00-2fff)
 VRAM_pal:	@write to VRAM palette area ($3F00-$3F1F)
 @----------------------------------------------------------------------------
 	cmp addy,#0x3f00
-	bmi VRAM_name3
+	ldrmi pc,[r2,#11*4]	@$3C00-$3EFF: same as $2C00 (r2=vram_write_tbl)
 
 	mov r1,#1
 	strb_ r1,palette_dirty

@@ -381,6 +381,7 @@ extern char gammavalue;		//from ppu.s
 extern char _twitch;			//from ppu.s
 extern char _flicker;		//from ppu.s
 extern char wtop;			//from ppu.s
+extern u8 wtop_scaled6_8;	//from ppu.s: NES line at the top of the scaled picture
 
 extern u32 ppustate[10];
 extern u16 _agb_pal[32];

@@ -20,7 +20,9 @@
 #define SAVED_MAGIC 0x42474348
 
 extern u8 _agb_real_bg_map[16];
-extern u8 bg_victim_map[8];
+extern u8 _agb_bg_map[16];
+#define BG_VICTIM_SLOTS 32	//as in cart.s
+extern u8 bg_victim_map[BG_VICTIM_SLOTS];
 
 extern void big_chr0_(void), big_chr1_(void), big_chr2_(void), big_chr3_(void);
 extern void big_chr4_(void), big_chr5_(void), big_chr6_(void), big_chr7_(void);
@@ -84,8 +86,10 @@ static void set_patches(int on)
 	bigchr_patched=on;
 }
 
-//Called by init_cache after the CHR page table is built.
-void bigchr_setup(u8 *chr_base, int chr_1k_pages)
+//Called by init_cache after the CHR page table is built.  keep: the game is
+//already running (init_cache rebuilds its tables after the menu and savestates),
+//so the pages it has mapped must keep their virtual numbers.
+void bigchr_setup(u8 *chr_base, int chr_1k_pages, int keep)
 {
 	int i;
 	if (chr_1k_pages<=256 || chr_1k_pages>BIGCHR_MAX_PAGES)
@@ -96,15 +100,21 @@ void bigchr_setup(u8 *chr_base, int chr_1k_pages)
 		}
 		return;
 	}
-	bigchr_base=chr_base;
-	bigchr_cursor=0;
-	//start with virtual page = real page for the first 255 pages
-	memset32(bigchr_real_to_virtual,0xFFFFFFFF,BIGCHR_MAX_PAGES);
+	if (!keep || bigchr_patched!=1 || bigchr_saved_magic!=SAVED_MAGIC || bigchr_base!=chr_base)
+	{
+		bigchr_base=chr_base;
+		bigchr_cursor=0;
+		//start with virtual page = real page for the first 255 pages
+		memset32(bigchr_real_to_virtual,0xFFFFFFFF,BIGCHR_MAX_PAGES);
+		for (i=0;i<VIRTUAL_PAGES;i++)
+		{
+			bigchr_real_to_virtual[i]=i;
+			bigchr_virtual_to_real[i]=i;
+		}
+	}
 	for (i=0;i<VIRTUAL_PAGES;i++)
 	{
-		bigchr_real_to_virtual[i]=i;
-		bigchr_virtual_to_real[i]=i;
-		instant_chr_banks[i]=chr_base+i*1024;
+		instant_chr_banks[i]=chr_base+bigchr_virtual_to_real[i]*1024;
 	}
 	set_patches(1);
 }
@@ -118,6 +128,10 @@ static int page_is_mapped(int v)
 	{
 		if (nes_chr_map[i]==v) return 1;
 		if (_sprite_chr_map[i]==v) return 1;	//MMC5 sprite pages
+	}
+	for (i=0;i<16;i++)
+	{
+		if (_agb_bg_map[i]==v) return 1;	//a BG page set in use this frame (status bars)
 	}
 	return 0;
 }
@@ -145,9 +159,51 @@ int bigchr_page(int real)
 		if (_agb_real_bg_map[i]==v) _agb_real_bg_map[i]=0xFF;
 		if (spr_cache_disp[i]==v) spr_cache_disp[i]=0xFF;
 	}
-	for (i=0;i<7;i++)
+	for (i=0;i<BG_VICTIM_SLOTS;i++)
 	{
 		if (bg_victim_map[i]==v) bg_victim_map[i]=0xFF;
 	}
 	return v;
+}
+
+//Savestates: virtual page numbers mean nothing after a fresh start, so while a
+//state is saved or loaded, nes_chr_map holds the low 8 bits of the real pages
+//and the 3 spare bytes of mapperstate (after mapperdata) the 3 high bits of each.
+//Not for MMC5: it uses one of those bytes, and mmc5_restore maps its pages again.
+#define PAGE_HIGH_BITS (mapperstate+32)
+
+void bigchr_encode(void)
+{
+	int i;
+	u32 high=0;
+	if (bigchr_patched!=1 || mapper_number==5) return;
+	for (i=0;i<8;i++)
+	{
+		int v=nes_chr_map[i];
+		int real=(v<VIRTUAL_PAGES)?bigchr_virtual_to_real[v]:0;
+		nes_chr_map[i]=real;
+		high|=(real>>8)<<(i*3);
+	}
+	for (i=0;i<3;i++) PAGE_HIGH_BITS[i]=high>>(i*8);
+}
+
+void bigchr_decode(void)
+{
+	int i;
+	u16 real[8];
+	u32 high;
+	if (bigchr_patched!=1 || mapper_number==5) return;
+	high=PAGE_HIGH_BITS[0]|(PAGE_HIGH_BITS[1]<<8)|(PAGE_HIGH_BITS[2]<<16);
+	for (i=0;i<8;i++)
+	{
+		real[i]=(nes_chr_map[i]|(((high>>(i*3))&7)<<8))&((_vrommask>>10)&(BIGCHR_MAX_PAGES-1));
+	}
+	//not mapped yet, so that bigchr_page can't be stopped by leftovers
+	for (i=0;i<8;i++) nes_chr_map[i]=0xFF;
+	for (i=0;i<8;i++)
+	{
+		int v=bigchr_real_to_virtual[real[i]];
+		nes_chr_map[i]=(v!=0xFF)?v:bigchr_page(real[i]);
+	}
+	for (i=0;i<3;i++) PAGE_HIGH_BITS[i]=0;
 }

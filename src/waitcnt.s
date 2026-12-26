@@ -16,7 +16,13 @@
 @ fetches would go wrong too, so it is copied onto the stack (IWRAM) and run
 @ there.  That way it takes no IWRAM or EWRAM of its own.
 
+@
+@ Holding Select while PocketNES starts skips the check and sets the slowest
+@ setting (the power-on 4/2 without prefetch), for a cart that passes the check
+@ but still misbehaves.  SRAM always gets 8 wait states, as slow carts need.
+
  FAST_WAITCNT = 0x4317
+ SAFE_WAITCNT = 0x0003
  PROBE_SIZE = 0x8000		@bytes of ROM read in bursts
 
  .text
@@ -25,6 +31,17 @@
 @----------------------------------------------------------------------------
 set_fast_waitstates:	@int set_fast_waitstates(void): 1 if 3/1 is now set
 @----------------------------------------------------------------------------
+	mov r0,#REG_BASE
+	add r0,r0,#0x130	@KEYINPUT
+	ldrh r0,[r0]
+	tst r0,#4		@Select held?
+	bne 1f
+	ldr r1,=REG_WAITCNT
+	mov r0,#SAFE_WAITCNT
+	strh r0,[r1]
+	mov r0,#0
+	bx lr
+1:
 	stmfd sp!,{r4-r11,lr}
 	adr r0,probe
 	adr r1,probe_end
@@ -62,6 +79,7 @@ probe:	@position independent: runs from its copy on the stack.  Changes r1-r9,
 	bl rom_checksum
 	cmp r0,r9
 0:
+	orrne r11,r11,#3	@(SRAM: 8 wait states)
 	strneh r11,[r12]	@mismatch: back to the setting that works
 	moveq r0,#1
 	movne r0,#0

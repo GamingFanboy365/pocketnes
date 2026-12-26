@@ -427,7 +427,6 @@ stat_R_suppressvbl:
 
 vblank_handler:
 	bic cycles,cycles,#BRANCH
-	strb_ m6502_a,oam_addr
 	
 @	ldr_ r1,timestamp
 	sub r2,r1,#1
@@ -1175,6 +1174,10 @@ HandlersTable:
 	.word mmc3_screen_on
 	.word Mapper163HalfScreenHandler
 	.word mapper_73_handler	@(new entries go at the end, to keep savestate indexes)
+	.word mmc3_screen_off
+	.word m40_handler
+	@Every timeout handler and hook must be here: one that isn't goes into savestates
+	@as an address, and they crash in the next version.
 HandlersTableEnd:
  HandlersTableSize = (HandlersTableEnd  - HandlersTable) / 4
 @ HandlersTableSize = 31
@@ -1185,6 +1188,11 @@ ForgottenHandlers:
 	.word 0x0800A0BC, dmc_handler
 	.word 0x06003D80, mmc3_screen_on
 	.word 0x06003D60, mmc3_screen_on
+	.word 0x0800E610, m40_handler	@2026-11-30
+	.word 0x0800E634, m40_handler	@2026-11-25
+	.word 0x0800E638, m40_handler	@2026-11-26, 2026-11-26b
+	.word 0x0800E66C, m40_handler	@2026-12-26
+	.word 0x0800E6FC, m40_handler	@2026-12-26b
 	.word 0xFFFFFFFF
 
 	.endif
@@ -1251,13 +1259,14 @@ _ntsc_pal_reset_hook: .word 0
 
 TimeoutStateEnd:
 
-@these aren't used yet
-_pcmirqbakup: .word 0
-_pcmirqcount: .word 0
+@For an IRQ pending at CLI (irq_after_cli, 6502.s).  Not saved: it is only in the
+@queue for one instruction, and always runs before the menu can open.
+_cli_irq_timeout: .word 0
+_cli_irq_timestamp: .word 0
+_cli_irq_next: .word 0
 
 @These are part of NTSC/PAL differences, so they are not saved.
 _cyclesperframe: .word 0
-_cyclesperscanline: .word 0
 _timestamp_div: .word 0
 _scroll_threshhold_value: .word 0
 _vblank_time: .word 0

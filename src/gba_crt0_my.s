@@ -51,7 +51,25 @@ __slave_number:
 start_vector:
 @---------------------------------------------------------------------------------
 	mov	r0, #0x4000000			@ REG_BASE
-	str	r0, [r0, #0x208]
+	str	r0, [r0, #0x208]		@ IME = 0
+	@ A flash cart's menu may leave its interrupts, DMA, timers and effects running:
+	@ stop them before RAM is set up.  (DISPCNT is kept: main.c fades from its picture.)
+	mov	r1, #0
+	strh	r1, [r0, #0xBA]			@ DMA0-3 off
+	strh	r1, [r0, #0xC6]
+	strh	r1, [r0, #0xD2]
+	strh	r1, [r0, #0xDE]
+	str	r1, [r0, #0x100]		@ timers 0-3 off
+	str	r1, [r0, #0x104]
+	str	r1, [r0, #0x108]
+	str	r1, [r0, #0x10C]
+	strh	r1, [r0, #0x04]			@ DISPSTAT: no interrupts
+	strh	r1, [r0, #0x4C]			@ MOSAIC
+	add	r2, r0, #0x200
+	mov	r3, #0xFF00
+	orr	r3, r3, #0xFF
+	mov	r3, r3, lsl #16
+	str	r3, [r2]			@ IE = 0, acknowledge everything in IF
 
 	mov	r0, #0x12			@ Switch to IRQ Mode
 	msr	cpsr, r0
