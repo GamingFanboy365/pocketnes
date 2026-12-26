@@ -45,7 +45,10 @@ N = 0x80
 .endm
 
 .macro decodeP	@unpack 6502 flags from r0
-	bic cycles,cycles,#CYC_V+CYC_D+CYC_I+CYC_C
+	@BRANCH is cleared too: an interrupt may have come between a wait loop's
+	@read and its branch, so after RTI the loop must run once for real
+	@before the speed hack may skip it again.
+	bic cycles,cycles,#CYC_V+CYC_D+CYC_I+CYC_C+BRANCH
 	and r1,r0,#V+D+I+C
 	orr cycles,cycles,r1		@VDIC
 	bic m6502_nz,r0,#0xFD			@r0 is signed

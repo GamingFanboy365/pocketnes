@@ -85,6 +85,25 @@ cpuhack_reset:
 	ldmfd sp!,{r3,lr}
 	bx lr
 
+HACK_POLLS_APU = 0x40000000	@(also in new_speed_hack.h)
+
+usespeedhack_slow:	@(here because .vram1 is full)
+	@Too few cycles left for an iteration, or a loop that polls $4015.  In
+	@such a loop, a timeout (frame sequencer, DMC) during this iteration may
+	@have changed $4015 after the loop read it: if one came, run the loop
+	@again instead of skipping on to the timeout after that one.
+	@(Interrupts do the same for every loop: RTI clears BRANCH, see decodeP.)
+	@in: r0=cycles left, r1=cycles per iteration
+	tst r1,#HACK_POLLS_APU
+	ldmeqfd sp!,{r2,r12,pc}
+	bic r1,r1,#HACK_POLLS_APU
+	cmp r0,r1
+	ldrge_ r2,cycles_to_run
+	subge r2,r2,r0	@cycles since the last timeout
+	cmpge r2,r1
+	ldmltfd sp!,{r2,r12,pc}
+	b_long usespeedhack_ok
+
  .align
  .pool
  .section .vram1, "ax", %progbits
@@ -329,7 +348,8 @@ usespeedhack:
 	
 	mov r0,cycles,asr#CYC_SHIFT
 	cmp r0,r1
-	ldmltfd sp!,{r2,r12,pc}
+	ldrlt pc,=usespeedhack_slow
+usespeedhack_ok:
 	ldr r12,[r12,#12] @divider
 	umull r2,r0,r12,r0
 	mul r1,r0,r1	@multiply again
