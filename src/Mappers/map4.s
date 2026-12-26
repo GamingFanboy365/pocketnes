@@ -72,6 +72,10 @@ mmc3_init_code:		@(mapper 37 runs this after its own .word table)
 	ldr r0,=mmc3_set_next_timeout
 	str_ r0,screen_off_hook2
 	str_ r0,screen_on_hook2
+	@(PPU_reset puts the normal $2000 handler back)
+	ldr r1,=PPU_write_tbl
+	ldr r0,=mmc3_ctrl0_W
+	str r0,[r1,#0*4]
 	
 	ldr r0,=mmc3_ntsc_pal_reset
 	str_ r0,ntsc_pal_reset_hook
@@ -351,7 +355,27 @@ mmc3_irq_enable_W:	@$E001
 	bxne lr
 	b mmc3_restart_timeout
 
+@----------------------------------------------------------------------------
+mmc3_ctrl0_W:	@$2000: the background/sprite pattern table bits decide where in the line A12 rises
+@----------------------------------------------------------------------------
+	ldrb_ r1,ppuctrl0
+	eor r1,r1,r0
+	tst r1,#0x38
+	beq_long ctrl0_W
+	b_long mmc3_ctrl0_tables
+
 	.pushsection .text, "ax", %progbits
+mmc3_ctrl0_tables:
+	ldrb_ r1,screen_off
+	cmp r1,#0
+	bne_long ctrl0_W
+	stmfd sp!,{r0,addy,lr}
+	bl_long run_mmc3		@count the clocks up to now
+	ldmfd sp!,{r0,addy}
+	bl_long ctrl0_W
+	ldmfd sp!,{lr}
+	b_long mmc3_set_next_timeout
+
 mmc3_ntsc_pal_reset:
 	@eq = NTSC
 	@lt = PAL
@@ -374,7 +398,7 @@ mmc3_timeout_handler:
 	bl mmc3_set_next_timeout
 	b _GO  @@
 
-	.pushsection .vram1, "ax", %progbits
+	.pushsection .text, "ax", %progbits
 mmc3_screen_on:
 	ldr_ r2,cycles_to_run
 	sub r2,r2,cycles,asr#CYC_SHIFT
