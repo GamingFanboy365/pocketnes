@@ -1151,11 +1151,45 @@ _4015w_check_dummy_read_done:
 	movs r1,r1
 	mov r2,#1
 	strb_ r2,dmc_extra_byte
-	subeq r0,r0,#1
+	subeqs r0,r0,#1
+	beq 3f		@(flags: EQ = that was the last byte)
 	str_ r0,dmc_length_counter
+	.if FULL_DMC
+	movs r1,r1
 @	moveq r2,#1
 	bleq_long dmc_steal_cycles
+	.endif
 	bl_long find_next_dmc_event
+0:
+	ldmfd sp!,{pc}
+3:
+	@A one byte sample ends as soon as it starts: loop it, or set the DMC IRQ
+	@flag now (games use such samples as a timer).
+	ldrb_ r2,pcmctrl
+	tst r2,#0x40
+	ldrne_ r0,pcmlength
+	str_ r0,dmc_length_counter
+	.if FULL_DMC
+	mov r2,#1
+	bl_long dmc_steal_cycles
+	.endif
+	bl_long find_next_dmc_event	@(does nothing if the sample has ended)
+	ldrb_ r2,pcmctrl
+	and r2,r2,#0xC0
+	cmp r2,#0x80
+	bne 0f
+	ldrb_ r0,wantirq
+	orr r0,r0,#IRQ_DMC
+	strb_ r0,wantirq
+	@the CPU takes the interrupt after the instruction that follows this write
+	ldr_ r2,cycles_to_run
+	sub r2,r2,cycles,asr#CYC_SHIFT
+	ldr_ r1,timestamp
+	add r1,r1,r2
+	add r1,r1,#4*3
+	ldr r0,=dmc_handler
+	adrl_ r12,dmc_timeout
+	bl_long replace_timeout_2
 0:
 	ldmfd sp!,{pc}
 
