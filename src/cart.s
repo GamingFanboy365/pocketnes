@@ -745,7 +745,8 @@ mirrorchange:
 
 	adr_ r1,vram_map+32
 	ldmia r0!,{r2-r5}
-	stmia r1,{r2-r5}
+	stmia r1!,{r2-r5}
+	stmia r1,{r2-r5}	@$3000-$3FFF
 	adr_ r1,vram_write_tbl+8*4
 	ldmia r0!,{r2-r5}
 	stmia r1!,{r2-r5}

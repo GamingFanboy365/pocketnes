@@ -4785,7 +4785,7 @@ VRAM_name3:	@(2c00-2fff)
 VRAM_pal:	@write to VRAM palette area ($3F00-$3F1F)
 @----------------------------------------------------------------------------
 	cmp addy,#0x3f00
-	bmi VRAM_name3
+	ldrmi pc,[r2,#11*4]	@$3C00-$3EFF: same as $2C00 (r2=vram_write_tbl)
 
 	mov r1,#1
 	strb_ r1,palette_dirty
