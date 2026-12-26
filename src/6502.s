@@ -1384,11 +1384,6 @@ _B3:@   LAX ($nn),Y   ;illegal instruction used by Super Cars
 	mov m6502_x,m6502_a
 	fetch 5
 
-sram_W2_instruction_save32:
- 		nop
-sram_W2_instruction_save64:
-		add r1,r1,#0x8000
-
 @----------------------------------------------------------------------------
 _CB:@	AXS #nn          ;CMP+DEX  X=(X AND A)-nn
 @----------------------------------------------------------------------------
@@ -1716,6 +1711,98 @@ _BF:@	LAX $nnnn,Y
 	doAIY_PAGECROSS
 	opLAX
 	fetch 4
+	.pool
+
+@----------------------------------------------------------------------------
+@Unstable unofficial opcodes, as most consoles run them.  What matters most is
+@that they skip their operand: it used to run as an opcode, and could hang.
+@----------------------------------------------------------------------------
+@----------------------------------------------------------------------------
+_AB:@	LXA #$nn		;A = X = #$nn (called ATX in the test ROMs)
+@----------------------------------------------------------------------------
+	doIMM
+	opLAX
+	fetch 2
+@----------------------------------------------------------------------------
+_8B:@	XAA #$nn		;A = (A or $EE) and X and #$nn
+@----------------------------------------------------------------------------
+	orr m6502_a,m6502_a,#0xEE000000
+	and m6502_a,m6502_a,m6502_x
+	doIMM
+	opAND
+	fetch 2
+@----------------------------------------------------------------------------
+_BB:@	LAS $nnnn,Y		;A = X = S = [$nnnn+Y] and S
+@----------------------------------------------------------------------------
+	doAIY_PAGECROSS
+	readmemabs
+	ldrb_ r1,m6502_s
+	and r0,r0,r1
+	strb_ r0,m6502_s
+	mov m6502_a,r0,lsl#24
+	mov m6502_x,m6502_a
+	mov m6502_nz,m6502_a,asr#24		@NZ
+	fetch 4
+
+@These store register AND (high byte of the base address + 1).  If the index
+@crosses a page, that value replaces the high byte of the address too.
+.macro opSH index		@in: addy=base low byte, r1=base high byte, r0=register
+	add r2,r1,#1
+	and r0,r0,r2
+	add addy,addy,\index,lsr#24
+	tst addy,#0x100
+	movne r1,r0
+	and addy,addy,#0xFF
+	orr addy,addy,r1,lsl#8
+	writememabs
+.endm
+@----------------------------------------------------------------------------
+_93:@	AHX ($nn),Y		;A and X
+@----------------------------------------------------------------------------
+	ldrb r0,[m6502_pc],#1
+	ldrb addy,[cpu_zpage,r0]
+	add r0,r0,#1
+	and r0,r0,#0xFF
+	ldrb r1,[cpu_zpage,r0]
+	and r0,m6502_a,m6502_x
+	mov r0,r0,lsr#24
+	opSH m6502_y
+	fetch 6
+@----------------------------------------------------------------------------
+_9B:@	TAS $nnnn,Y		;S = A and X, then stores S
+@----------------------------------------------------------------------------
+	and r0,m6502_a,m6502_x
+	mov r0,r0,lsr#24
+	strb_ r0,m6502_s
+	@continues with AHX
+@----------------------------------------------------------------------------
+_9F:@	AHX $nnnn,Y		;A and X
+@----------------------------------------------------------------------------
+	and r0,m6502_a,m6502_x
+	mov r0,r0,lsr#24
+	b sh_absy
+@----------------------------------------------------------------------------
+_9E:@	SHX $nnnn,Y		;X
+@----------------------------------------------------------------------------
+	mov r0,m6502_x,lsr#24
+sh_absy:
+	ldrb addy,[m6502_pc],#1
+	ldrb r1,[m6502_pc],#1
+	opSH m6502_y
+	fetch 5
+@----------------------------------------------------------------------------
+_9C:@	SHY $nnnn,X		;Y
+@----------------------------------------------------------------------------
+	mov r0,m6502_y,lsr#24
+	ldrb addy,[m6502_pc],#1
+	ldrb r1,[m6502_pc],#1
+	opSH m6502_x
+	fetch 5
+
+sram_W2_instruction_save32:
+ 		nop
+sram_W2_instruction_save64:
+		add r1,r1,#0x8000
 
 
 @----------------------------------------------------------------------------
@@ -2033,10 +2120,10 @@ op_table:
 	.word _50,_51,_xx,_53,_x4,_55,_56,_57,_58,_59,_EA,_5B,_xC,_5D,_5E,_5F
 	.word _60,_61,_xx,_63,_x3,_65,_66,_67,_68,_69,_6A,_6B,_6C,_6D,_6E,_6F
 	.word _70,_71,_xx,_73,_x4,_75,_76,_77,_78,_79,_EA,_7B,_xC,_7D,_7E,_7F
-	.word _x2,_81,_x2,_83,_84,_85,_86,_87,_88,_x2,_8A,_xx,_8C,_8D,_8E,_8F
-	.word _90,_91,_xx,_xx,_94,_95,_96,_97,_98,_99,_9A,_xx,_xx,_9D,_xx,_xx
-	.word _A0,_A1,_A2,_A3,_A4,_A5,_A6,_A7,_A8,_A9,_AA,_xx,_AC,_AD,_AE,_AF
-	.word _B0,_B1,_xx,_B3,_B4,_B5,_B6,_B7,_B8,_B9,_BA,_xx,_BC,_BD,_BE,_BF
+	.word _x2,_81,_x2,_83,_84,_85,_86,_87,_88,_x2,_8A,_8B,_8C,_8D,_8E,_8F
+	.word _90,_91,_xx,_93,_94,_95,_96,_97,_98,_99,_9A,_9B,_9C,_9D,_9E,_9F
+	.word _A0,_A1,_A2,_A3,_A4,_A5,_A6,_A7,_A8,_A9,_AA,_AB,_AC,_AD,_AE,_AF
+	.word _B0,_B1,_xx,_B3,_B4,_B5,_B6,_B7,_B8,_B9,_BA,_BB,_BC,_BD,_BE,_BF
 	.word _C0,_C1,_x2,_C3,_C4,_C5,_C6,_C7,_C8,_C9,_CA,_CB,_CC,_CD,_CE,_CF
 	.word _D0,_D1,_xx,_D3,_x4,_D5,_D6,_D7,_D8,_D9,_EA,_DB,_xC,_DD,_DE,_DF
 	.word _E0,_E1,_x2,_E3,_E4,_E5,_E6,_E7,_E8,_E9,_EA,_E9,_EC,_ED,_EE,_EF
