@@ -378,9 +378,11 @@ _frame3:
 	ldrb_ r0,frame_mode
 	tst r0,#0x80
 	ldr_ r2,frame_sequencer_interval
-	beq _frame1_b
+	beq 2f
 	add r2,r2,r2
-	sub r2,r2,#6*3
+	cmp r2,#0xBB00		@NTSC (7458*3*2) or PAL (8314*3*2)
+	sublo r2,r2,#6*3
+	subhs r2,r2,#2*3
 	b 2f
 	
 _frame0:
@@ -544,14 +546,20 @@ _frame2:
 	str_ r2,sq2_period
 	bl update_sq2_period_r2
 0:
+	@one of the steps is 2 CPU cycles shorter: NTSC 1 to 2, PAL 2 to 3
+	ldrb_ r1,frame_sequencer_step
+	and r1,r1,#3
+	cmp r1,#3		@(already counted up)
 	ldr_ r2,frame_sequencer_interval
+	bne 2f
+	cmp r2,#0x5E00		@NTSC (7458*3) or PAL (8314*3)
+	subhs r2,r2,#2*3
 	b 2f
 
 _frame1:
-	@frame 1 is 2 CPU cycles shorter
 	ldr_ r2,frame_sequencer_interval
-	sub r2,r2,#2*3
-_frame1_b:
+	cmp r2,#0x5E00
+	sublo r2,r2,#2*3
 2:
 	ldr_ r1,frame_sequencer_timestamp
 	adr r0,frame_sequencer_handler
