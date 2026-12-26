@@ -691,19 +691,45 @@ _4003w:
 	mov r2,#0xFF
 	strb_ r2,reg_4003_written
 	
-	ldrb_ r1,channel_enables
-	ands r2,r1,#0x01
-	adrne r2,length_counter_table
-	and r0,r0,#0xFF
-	ldrneb r2,[r2,r0,lsr#3]
-	strb_ r2,sq1_length
+	mov r12,lr
+	mov r1,#0x01
+	bl reload_length
+	strneb_ r2,sq1_length
 	
 	and r2,r0,#0x07
 	strb_ r2,sq1_period+1
-	mov r12,lr
 	bl update_sq1_period	@also jumps to update_sq1_volume
 	mov lr,r12
 	b write_square_1  @reset the square phase
+
+reload_length:
+	@r0 = value written to $4003, $4007, $400B or $400F, r1 = channel's bit in $4015
+	@Returns r2 = new length, or EQ if it doesn't change: the channel is
+	@disabled (its length is 0 already), or its length counter was above 0 and
+	@was clocked on this very cycle, which makes the NES ignore the new value.
+	@Keeps r0, r12.
+	ldrb_ r2,channel_enables
+	tst r2,r1
+	bxeq lr
+	ldrb_ r2,length_clock_status
+	tst r2,r1
+	beq 0f
+	ldr_ r2,cycles_to_run
+	sub r2,r2,cycles,asr#CYC_SHIFT
+	ldr_ r1,timestamp
+	add r2,r2,r1
+	ldr_ r1,length_clock_timestamp
+	sub r2,r2,r1
+	cmp r2,#1*3
+	bhi 0f
+	ands r2,r2,#0
+	bx lr
+0:
+	and r1,r0,#0xF8
+	adr r2,length_counter_table
+	ldrb r2,[r2,r1,lsr#3]
+	movs r2,r2
+	bx lr
 
 length_counter_table:
 	.byte 0x0A, 0xFE, 0x14, 0x02, 0x28, 0x04, 0x50, 0x06
@@ -808,16 +834,13 @@ _4007w:
 	mov r2,#0xFF
 	strb_ r2,reg_4007_written
 	
-	ldrb_ r1,channel_enables
-	ands r2,r1,#0x02
-	adrne r2,length_counter_table
-	and r0,r0,#0xFF
-	ldrneb r2,[r2,r0,lsr#3]
-	strb_ r2,sq2_length
-
+	mov r12,lr
+	mov r1,#0x02
+	bl reload_length
+	strneb_ r2,sq2_length
+	
 	and r2,r0,#0x07
 	strb_ r2,sq2_period+1
-	mov r12,lr
 	bl update_sq2_period	@also calls update_sq2_volume
 	mov lr,r12
 	b write_square_2  @reset the square phase
@@ -861,17 +884,13 @@ _400Bw:
 	mov r2,#0xFF
 	strb_ r2,reg_400B_written
 	
-	ldrb_ r1,channel_enables
-	ands r2,r1,#0x04
-	adrne r2,length_counter_table
-	and r0,r0,#0xFF
-	ldrneb r2,[r2,r0,lsr#3]
-	strb_ r2,tri_length
+	mov r12,lr
+	mov r1,#0x04
+	bl reload_length
+	strneb_ r2,tri_length
 	
 	and r2,r0,#0x07
 	strb_ r2,tri_period+1
-	
-	mov r12,lr
 	bl_long update_tri_volume
 	mov lr,r12
 	b update_tri_period
@@ -942,12 +961,11 @@ _400Fw:
 	mov r2,#0xFF
 	strb_ r2,reg_400F_written
 	
-	ldrb_ r1,channel_enables
-	ands r2,r1,#0x08
-	adrne r2,length_counter_table
-	and r0,r0,#0xFF
-	ldrneb r2,[r2,r0,lsr#3]
-	strb_ r2,noise_length
+	mov r12,lr
+	mov r1,#0x08
+	bl reload_length
+	strneb_ r2,noise_length
+	mov lr,r12
 	
 	b update_noise_volume
 
