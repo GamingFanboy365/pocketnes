@@ -254,6 +254,8 @@ tri_off:
 
 frame_sequencer_handler:
 	@envelopes and triangle linear counter are clocked every apu frame
+	@The first clock after a write to the length register restarts the envelope
+	@at 15 (and plays it), and doesn't count towards its first step.
 
 	@sq1 envelope
 	ldrb_ r0,reg_4000
@@ -265,7 +267,7 @@ frame_sequencer_handler:
 	strb_ zero_byte,reg_4003_written
 	strb_ r2,sq1_env_delay
 	mov r1,#0x0F
-	strb_ r1,sq1_env
+	b 1f
 0:
 	ldrb_ r12,sq1_env_delay
 	subs r12,r12,#1
@@ -279,6 +281,7 @@ frame_sequencer_handler:
 	beq 0f
 	sub r1,r1,#1
 	and r1,r1,#0x0F
+1:
 	strb_ r1,sq1_env
 
 	@volume may change
@@ -296,7 +299,7 @@ frame_sequencer_handler:
 	strb_ zero_byte,reg_4007_written
 	strb_ r2,sq2_env_delay
 	mov r1,#0x0F
-	strb_ r1,sq2_env
+	b 1f
 0:
 	ldrb_ r12,sq2_env_delay
 	subs r12,r12,#1
@@ -310,6 +313,7 @@ frame_sequencer_handler:
 	beq 0f
 	sub r1,r1,#1
 	and r1,r1,#0x0F
+1:
 	strb_ r1,sq2_env
 
 	@volume may change
@@ -327,7 +331,7 @@ frame_sequencer_handler:
 	strb_ zero_byte,reg_400F_written
 	strb_ r2,noise_env_delay
 	mov r1,#0x0F
-	strb_ r1,noise_env
+	b 1f
 0:
 	ldrb_ r12,noise_env_delay
 	subs r12,r12,#1
@@ -341,6 +345,7 @@ frame_sequencer_handler:
 	beq 0f
 	sub r1,r1,#1
 	and r1,r1,#0x0F
+1:
 	strb_ r1,noise_env
 
 	@volume may change
@@ -373,17 +378,43 @@ _frame3:
 	ldrb_ r0,frame_mode
 	tst r0,#0x80
 	ldr_ r2,frame_sequencer_interval
-	beq _frame1_b
+	beq 2f
 	add r2,r2,r2
-	sub r2,r2,#6*3
+	cmp r2,#0xBB00		@NTSC (7458*3*2) or PAL (8314*3*2)
+	sublo r2,r2,#6*3
+	subhs r2,r2,#2*3
 	b 2f
 	
 _frame0:
 	ldrb_ r0,frame_mode
 	tst r0,#0xC0
-	bleq want_to_do_frame_irq
-	@fall through to _frame2
+	moveq r2,#IRQ_APU	@mode 0 with IRQs on: set the flag
+	movne r2,#0
+	b 0f
 _frame2:
+	mov r2,#0
+0:
+	@A $4015 read on the very cycle of this clock still sees the old length
+	@status, and the frame IRQ flag is set again on the next cycle too: keep
+	@both, with the time, for _4015r.
+	ldrb_ r1,sq1_length
+	movs r1,r1
+	orrne r2,r2,#0x01
+	ldrb_ r1,sq2_length
+	movs r1,r1
+	orrne r2,r2,#0x02
+	ldrb_ r1,tri_length
+	movs r1,r1
+	orrne r2,r2,#0x04
+	ldrb_ r1,noise_length
+	movs r1,r1
+	orrne r2,r2,#0x08
+	orr r2,r2,#0x80		@tells _4015r to check
+	strb_ r2,length_clock_status
+	ldr_ r1,frame_sequencer_timestamp
+	str_ r1,length_clock_timestamp
+	tst r2,#IRQ_APU
+	blne set_frame_irq
 	@square 1 length
 	ldrb_ r0,reg_4000
 	tst r0,#0x20
@@ -516,14 +547,20 @@ _frame2:
 	str_ r2,sq2_period
 	bl update_sq2_period_r2
 0:
+	@one of the steps is 2 CPU cycles shorter: NTSC 1 to 2, PAL 2 to 3
+	ldrb_ r1,frame_sequencer_step
+	and r1,r1,#3
+	cmp r1,#3		@(already counted up)
 	ldr_ r2,frame_sequencer_interval
+	bne 2f
+	cmp r2,#0x5E00		@NTSC (7458*3) or PAL (8314*3)
+	subhs r2,r2,#2*3
 	b 2f
 
 _frame1:
-	@frame 1 is 2 CPU cycles shorter
 	ldr_ r2,frame_sequencer_interval
-	sub r2,r2,#2*3
-_frame1_b:
+	cmp r2,#0x5E00
+	sublo r2,r2,#2*3
 2:
 	ldr_ r1,frame_sequencer_timestamp
 	adr r0,frame_sequencer_handler
@@ -532,19 +569,23 @@ _frame1_b:
 	bl_long install_timeout_2
 	b_long _GO
 
-	global_func want_to_do_frame_irq
-want_to_do_frame_irq:
-	adrl_ r12,frame_irq_timeout
-	ldr_ r1,frame_sequencer_timestamp
-	add r2,r2,#12
-	adr r0,frame_irq_handler
-	b_long install_timeout_2
-
-frame_irq_handler:
+set_frame_irq:
+	@r1 = frame_sequencer_timestamp
 	ldrb_ r0,wantirq
 	orr r0,r0,#IRQ_APU
 	strb_ r0,wantirq
-	b_long CheckI
+	tst cycles,#CYC_I	@interrupts are off: CLI, PLP or RTI will check the flag
+	bxne lr
+	@The flag can be read at once, but the CPU takes the interrupt 5 cycles later
+	@(the last instruction before it must start 2 cycles after the flag is set,
+	@and $4015 reads happen 3 cycles after the start of their instruction)
+	add r1,r1,#5*3
+	adr r0,frame_irq_handler
+	adrl_ r12,frame_irq_timeout
+	b_long install_timeout_2
+
+frame_irq_handler:
+	b_long check_irq
 	
 
 
@@ -651,19 +692,45 @@ _4003w:
 	mov r2,#0xFF
 	strb_ r2,reg_4003_written
 	
-	ldrb_ r1,channel_enables
-	ands r2,r1,#0x01
-	adrne r2,length_counter_table
-	and r0,r0,#0xFF
-	ldrneb r2,[r2,r0,lsr#3]
-	strb_ r2,sq1_length
+	mov r12,lr
+	mov r1,#0x01
+	bl reload_length
+	strneb_ r2,sq1_length
 	
 	and r2,r0,#0x07
 	strb_ r2,sq1_period+1
-	mov r12,lr
 	bl update_sq1_period	@also jumps to update_sq1_volume
 	mov lr,r12
 	b write_square_1  @reset the square phase
+
+reload_length:
+	@r0 = value written to $4003, $4007, $400B or $400F, r1 = channel's bit in $4015
+	@Returns r2 = new length, or EQ if it doesn't change: the channel is
+	@disabled (its length is 0 already), or its length counter was above 0 and
+	@was clocked on this very cycle, which makes the NES ignore the new value.
+	@Keeps r0, r12.
+	ldrb_ r2,channel_enables
+	tst r2,r1
+	bxeq lr
+	ldrb_ r2,length_clock_status
+	tst r2,r1
+	beq 0f
+	ldr_ r2,cycles_to_run
+	sub r2,r2,cycles,asr#CYC_SHIFT
+	ldr_ r1,timestamp
+	add r2,r2,r1
+	ldr_ r1,length_clock_timestamp
+	sub r2,r2,r1
+	cmp r2,#1*3
+	bhi 0f
+	ands r2,r2,#0
+	bx lr
+0:
+	and r1,r0,#0xF8
+	adr r2,length_counter_table
+	ldrb r2,[r2,r1,lsr#3]
+	movs r2,r2
+	bx lr
 
 length_counter_table:
 	.byte 0x0A, 0xFE, 0x14, 0x02, 0x28, 0x04, 0x50, 0x06
@@ -768,16 +835,13 @@ _4007w:
 	mov r2,#0xFF
 	strb_ r2,reg_4007_written
 	
-	ldrb_ r1,channel_enables
-	ands r2,r1,#0x02
-	adrne r2,length_counter_table
-	and r0,r0,#0xFF
-	ldrneb r2,[r2,r0,lsr#3]
-	strb_ r2,sq2_length
-
+	mov r12,lr
+	mov r1,#0x02
+	bl reload_length
+	strneb_ r2,sq2_length
+	
 	and r2,r0,#0x07
 	strb_ r2,sq2_period+1
-	mov r12,lr
 	bl update_sq2_period	@also calls update_sq2_volume
 	mov lr,r12
 	b write_square_2  @reset the square phase
@@ -821,17 +885,13 @@ _400Bw:
 	mov r2,#0xFF
 	strb_ r2,reg_400B_written
 	
-	ldrb_ r1,channel_enables
-	ands r2,r1,#0x04
-	adrne r2,length_counter_table
-	and r0,r0,#0xFF
-	ldrneb r2,[r2,r0,lsr#3]
-	strb_ r2,tri_length
+	mov r12,lr
+	mov r1,#0x04
+	bl reload_length
+	strneb_ r2,tri_length
 	
 	and r2,r0,#0x07
 	strb_ r2,tri_period+1
-	
-	mov r12,lr
 	bl_long update_tri_volume
 	mov lr,r12
 	b update_tri_period
@@ -902,12 +962,11 @@ _400Fw:
 	mov r2,#0xFF
 	strb_ r2,reg_400F_written
 	
-	ldrb_ r1,channel_enables
-	ands r2,r1,#0x08
-	adrne r2,length_counter_table
-	and r0,r0,#0xFF
-	ldrneb r2,[r2,r0,lsr#3]
-	strb_ r2,noise_length
+	mov r12,lr
+	mov r1,#0x08
+	bl reload_length
+	strneb_ r2,noise_length
+	mov lr,r12
 	
 	b update_noise_volume
 
@@ -1124,11 +1183,45 @@ _4015w_check_dummy_read_done:
 	movs r1,r1
 	mov r2,#1
 	strb_ r2,dmc_extra_byte
-	subeq r0,r0,#1
+	subeqs r0,r0,#1
+	beq 3f		@(flags: EQ = that was the last byte)
 	str_ r0,dmc_length_counter
+	.if FULL_DMC
+	movs r1,r1
 @	moveq r2,#1
 	bleq_long dmc_steal_cycles
+	.endif
 	bl_long find_next_dmc_event
+0:
+	ldmfd sp!,{pc}
+3:
+	@A one byte sample ends as soon as it starts: loop it, or set the DMC IRQ
+	@flag now (games use such samples as a timer).
+	ldrb_ r2,pcmctrl
+	tst r2,#0x40
+	ldrne_ r0,pcmlength
+	str_ r0,dmc_length_counter
+	.if FULL_DMC
+	mov r2,#1
+	bl_long dmc_steal_cycles
+	.endif
+	bl_long find_next_dmc_event	@(does nothing if the sample has ended)
+	ldrb_ r2,pcmctrl
+	and r2,r2,#0xC0
+	cmp r2,#0x80
+	bne 0f
+	ldrb_ r0,wantirq
+	orr r0,r0,#IRQ_DMC
+	strb_ r0,wantirq
+	@the CPU takes the interrupt after the instruction that follows this write
+	ldr_ r2,cycles_to_run
+	sub r2,r2,cycles,asr#CYC_SHIFT
+	ldr_ r1,timestamp
+	add r1,r1,r2
+	add r1,r1,#4*3
+	ldr r0,=dmc_handler
+	adrl_ r12,dmc_timeout
+	bl_long replace_timeout_2
 0:
 	ldmfd sp!,{pc}
 
@@ -1190,10 +1283,17 @@ _4017w:
 @$4015   if-d nt21   DMC IRQ, frame IRQ, length counter statuses
 @------------------------------------------------------------------------------
 @DO NOT TOUCH R12 (addy), it needs to be preserved for Read-Modify-Write instructions
+@(The usual path is in VRAM, where code runs faster than in ROM: some programs
+@poll this register.)
+	.pushsection .vram1, "ax", %progbits
 _4015r:
+	ldrb_ r1,length_clock_status
 	ldrb_ r0,wantirq
+	tst r1,#0x80		@first read since a length counter clock?
+	bne_long _4015r_check
 	bic r1,r0,#IRQ_APU  @clear APU frame irq, but not DMC irq
 	strb_ r1,wantirq
+_4015r_length:
 	and r0,r0,#0xC0
 	
 	ldrb_ r1,sq1_length
@@ -1208,13 +1308,45 @@ _4015r:
 	ldrb_ r1,noise_length
 	movs r1,r1
 	orrne r0,r0,#0x08
-	
+_4015r_dmc:
 	@DMC status
 	ldr_ r1,dmc_length_counter
 	movs r1,r1
 	orrne r0,r0,#0x10
 	
 	bx lr
+	.popsection
+
+_4015r_check:
+	@r0 = wantirq
+	ldr_ r2,cycles_to_run
+	sub r2,r2,cycles,asr#CYC_SHIFT
+	ldr_ r1,timestamp
+	add r2,r2,r1
+	ldr_ r1,length_clock_timestamp
+	sub r2,r2,r1
+	ldrb_ r1,length_clock_status
+	cmp r2,#2*3
+	bls 1f
+	bic r1,r1,#0x80		@later reads don't need this check
+	strb_ r1,length_clock_status
+	bic r1,r0,#IRQ_APU
+	strb_ r1,wantirq
+	b_long _4015r_length
+1:
+	@Read within 2 cycles of the clock.  The frame IRQ flag is set on 3 cycles
+	@in a row, so reading it now doesn't clear it.
+	tst r1,#IRQ_APU
+	biceq r1,r0,#IRQ_APU
+	streqb_ r1,wantirq
+	cmp r2,#1*3
+	bhi_long _4015r_length
+	@On the cycle of the clock itself, the length counters haven't changed yet
+	and r0,r0,#0xC0
+	ldrb_ r1,length_clock_status
+	and r1,r1,#0x0F
+	orr r0,r0,r1
+	b_long _4015r_dmc
 
 @        Square 1/Square 2
 @
@@ -1651,9 +1783,11 @@ _dmc_length_counter: .word 0
 
 _dmc_remaining_bits: .byte 0
 _dmc_extra_byte: .byte 0
-	.byte 0,0
+_length_clock_status: .byte 0	@$4015 bits 0-3 before the last length clock, bit 6 if it set the frame IRQ flag, bit 7 until a later $4015 read
+	.byte 0
 	
-	.word 0,0
+_length_clock_timestamp: .word 0
+	.word 0
 
 
 .global _dmc_last_timestamp

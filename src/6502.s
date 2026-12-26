@@ -1771,6 +1771,12 @@ CPU_reset:	@called by loadcart (r0-r9 are free to use)
 	
 	mov r0,#0
 	bl _4017w
+	@The NES starts as if $00 had been written to $4017 9-12 cycles before
+	@the first instruction.  It's 3 so far.
+	adrl_ r12,frame_sequencer_timeout
+	ldmia r12,{r0,r1}
+	sub r1,r1,#7*3
+	bl_long replace_timeout_2
 	
 	mov r0,#0
 	bl _4015w

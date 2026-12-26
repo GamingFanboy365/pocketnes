@@ -706,8 +706,10 @@ _m_ dmc_length_counter,4
 
 _m_ dmc_remaining_bits,1
 _m_ dmc_extra_byte,1
-_m_ ,2
-_m_ ,8
+_m_ length_clock_status,1
+_m_ ,1
+_m_ length_clock_timestamp,4
+_m_ ,4
 
 
 @############################
