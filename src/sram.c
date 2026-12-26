@@ -73,7 +73,7 @@ typedef struct {		//(modified stateheader)
 	u16 type;	//=CONFIGSAVE
 	char displaytype;
 	char misc;
-	char reserved2;
+	char picleft;	//pixels the picture was moved right (0 in older versions)
 	char reserved3;
 	u32 sram_checksum;	//checksum of rom using SRAM e000-ffff
 	u32 zero;	//=0
@@ -1158,6 +1158,12 @@ void writeconfig()
 		cfg->misc = j;
 		configdirty=1;
 	}
+	j = 8-screen_left_;							//store sideways picture position
+	if (cfg->picleft !=j)
+	{
+		cfg->picleft = j;
+		configdirty=1;
+	}
 	if (cfg->sram_checksum!=sram_owner)
 	{
 		cfg->sram_checksum=sram_owner;
@@ -1235,6 +1241,8 @@ void readconfig() {
 		autostate = (i & 0x60)>>5;				//restore autostate setting
 		flicker = ((i & 0x10)^0x10)>>4;			//restore flicker setting
 		wtop_scaled6_8 = 16-(i & 0x0C);			//restore picture position
+		screen_left_ = 8-(cfg2->picleft & 0x04);	//restore sideways picture position
+		if (cfg2->picleft & 0x08) screen_left_ = 0;
 		*cfg=*cfg2;
 	}
 	else

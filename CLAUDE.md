@@ -23,6 +23,8 @@
 
 - Save data and headers are read through casts to other types all over `sram.c`, so keep `-fno-strict-aliasing` in the Makefiles: without it settings changed in the first session on an empty save were lost.
 - `windowtop_scaled6_8` (16, or 12/8/4 with the "Picture" setting) is the NES line at the top of the scaled picture. Anything that turns NES lines into GBA lines must use it, not a fixed 16 or 12, and it must stay a multiple of 4.
+- `screen_left` (8, or 4/0 with the "Sideways" setting) is the NES pixel at the left of the picture. The scroll buffers always hold X + `SCREEN_LEFT` (8); the setting is applied when they are copied for display (`scale75`, `vbl6`) and to sprites. Don't put it in the buffers.
+- Scaled sprites (`scale_spr_tiles_range`, `cart.s`): choose the dropped rows per half tile, so that no row moves more than about a line; anything that shifts a whole tile by its contents breaks up big sprites. Test with Castlevania's item box and compare with the unscaled mode, not only with the last version.
 - `docs/GBA-HARDWARE-CHECKLIST.md`: go through it before a release and after changes to start-up, linker script, save code, interrupts or build flags. Its "this port" file names are another project's; here they are `gba_crt0_my.s`, `waitcnt.s`, `gba_cart_my.ld` and gbafix in the Makefile. Test start-up with RAM, VRAM and I/O registers filled with junk, DMA and timers running, as a flash cart menu can leave them.
 
 ## Testing

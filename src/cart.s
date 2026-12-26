@@ -2228,45 +2228,30 @@ scale_spr_tile_loop:
 	addeq r0,r0,#32
 	beq scale_spr_tile_loop
 
-	@Step 1: Outer Empty-Row Trimming
-	orrs r10,r2,r3				@w0 == 0 && w1 == 0?
-	bne 1f
-	mov r2,r4
-	mov r3,r5
-	mov r4,r6
-	mov r5,r7
-	mov r6,r8
-	mov r7,r9
-	b scale_spr_store
-1:
-	orrs r10,r8,r9				@w6 == 0 && w7 == 0?
-	beq scale_spr_store			@r2..r7 already hold w0..w5
-	orrs r10,r2,r9				@w0 == 0 && w7 == 0?
-	bne 2f
-	mov r2,r3
-	mov r3,r4
-	mov r4,r5
-	mov r5,r6
-	mov r6,r7
-	mov r7,r8
-	b scale_spr_store
-2:
-	@Step 2a: Top half (w0..w3 in r2..r5) -> (s0..s2 in r2..r4)
+	@Each half of the tile (4 rows) loses one row, so that no row is ever more than one
+	@line off and the tiles of a big sprite stay level with each other.  If the last row
+	@of the half can go unnoticed it goes, which puts the others nearest to the
+	@background's lines; then come other rows that repeat or are empty.
+	@Step 1: Top half (w0..w3 in r2..r5) -> (s0..s2 in r2..r4)
+	cmp r5,#0					@w3 == 0?
+	cmpne r5,r6					@w3 == w4?
+	cmpne r5,r4					@w3 == w2?
+	beq 3f						@r2,r3,r4 stay w0,w1,w2
+	cmp r3,r2					@w1 == w0?
+	moveq r3,r4
+	moveq r4,r5
+	beq 3f
 	cmp r2,#0					@w0 == 0?
 	moveq r2,r3
 	moveq r3,r4
 	moveq r4,r5
 	beq 3f
-	cmp r5,#0					@w3 == 0?
-	beq 3f						@r2,r3,r4 stay w0,w1,w2
 	cmp r3,#0					@w1 == 0?
-	cmpne r3,r2					@w1 == w0?
 	cmpne r3,r4					@w1 == w2?
 	moveq r3,r4
 	moveq r4,r5
 	beq 3f
 	cmp r4,#0					@w2 == 0?
-	cmpne r4,r5					@w2 == w3?
 	moveq r4,r5
 	beq 3f
 	@Compare pixel diff d(w0,w1) vs d(w2,w3)
@@ -2288,26 +2273,33 @@ scale_spr_tile_loop:
 	movle r3,r4
 	mov r4,r5
 3:
-	@Step 2b: Bottom half (w4..w7 in r6..r9) -> (s3..s5 in r5..r7)
+	@Step 2: Bottom half (w4..w7 in r6..r9) -> (s3..s5 in r5..r7).  r5 is still w3
 	cmp r9,#0					@w7 == 0?
+	cmpne r9,r8					@w7 == w6?
 	moveq r5,r6
 	moveq r6,r7
 	moveq r7,r8
 	beq scale_spr_store
-	cmp r6,#0					@w4 == 0?
+	cmp r7,r6					@w5 == w4?
+	moveq r5,r6
+	moveq r6,r8
+	moveq r7,r9
+	beq scale_spr_store
+	cmp r5,#0					@w3 != 0 (else it may be gone already: keep one of the two)
+	beq 4f
+	cmp r6,#0					@and w4 == 0?
 	moveq r5,r7
 	moveq r6,r8
 	moveq r7,r9
 	beq scale_spr_store
+4:
 	cmp r8,#0					@w6 == 0?
-	cmpne r8,r9					@w6 == w7?
 	cmpne r8,r7					@w6 == w5?
 	moveq r5,r6
 	moveq r6,r7
 	moveq r7,r9
 	beq scale_spr_store
 	cmp r7,#0					@w5 == 0?
-	cmpne r7,r6					@w5 == w4?
 	moveq r5,r6
 	moveq r6,r8
 	moveq r7,r9
