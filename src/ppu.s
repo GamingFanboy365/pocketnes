@@ -827,6 +827,11 @@ nes_chr_update:
 	ldmfd sp!,{r0-addy,pc}
 	
 store_recent_tiles:
+	ldr r1,=redraw_all_tiles
+	ldrb r0,[r1]
+	movs r0,r0
+	bne_long mark_all_tiles_dirty
+mark_all_tiles_dirty_back:
 	@first - check if any tiles are dirty
 	ldr d_rows,=dirty_rows
 	ldmia d_rows,{r0-r7}
@@ -911,6 +916,27 @@ storetileloop:
 	movs r0,r0
 	bne storetileloop
 	b backto_updaterow_loop
+
+	.pushsection .text, "ax", %progbits
+mark_all_tiles_dirty:
+	@(scaling mode or sprite size changed, see check_spr_scale_mode)  in: r1=redraw_all_tiles
+	mov r0,#0
+	strb r0,[r1]
+	stmfd sp!,{lr}
+	@The 4 bytes between dirty_tiles and dirty_rows must stay 0: they are what stops
+	@storetileloop after tile 511.
+	ldr r0,=dirty_tiles
+	mvn r1,#0
+	mov r2,#512
+	bl_long memset32
+	ldr r0,=dirty_rows
+	mvn r1,#0
+	mov r2,#32
+	bl_long memset32
+	ldmfd sp!,{lr}
+	b_long mark_all_tiles_dirty_back
+	.pool
+	.popsection
 
 	.pushsection .text, "ax", %progbits
 updatetiles_done:
@@ -2756,14 +2782,13 @@ check_spr_scale_mode:
 	ldrb_ r1,has_vram
 	cmp r1,#0
 	bxeq lr
-	stmfd sp!,{lr}
-	ldr r0,=dirty_tiles
-	mvn r1,#0
-	mov r2,#512+32
-	bl_long memset32
+	@CHR-RAM: every tile has to be drawn again.  This is the vblank interrupt, and it
+	@may have stopped store_recent_tiles half way, so only leave a note for it.
 	mov r0,#1
+	ldr r1,=redraw_all_tiles
+	strb r0,[r1]
 	strb_ r0,okay_to_run_nes_chr_update_this_frame
-	ldmfd sp!,{pc}
+	bx lr
 
 
 

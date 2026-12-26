@@ -1939,6 +1939,7 @@ bg_vcount_handler:
 	.global active_bg_reloads
 	.global bg_victim_map
 	.global last_spr_scale_mode
+	.global redraw_all_tiles
 bg_reload_state:
 	.skip 100
 agb_bg_map_req_init:
@@ -1948,7 +1949,9 @@ active_bg_reloads:
 bg_victim_map:
 	.skip 8
 last_spr_scale_mode:
-	.skip 4
+	.skip 1
+redraw_all_tiles:
+	.skip 3
 	.popsection
 @	mov pc,lr
 
