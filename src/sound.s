@@ -381,9 +381,32 @@ _frame3:
 _frame0:
 	ldrb_ r0,frame_mode
 	tst r0,#0xC0
-	bleq want_to_do_frame_irq
-	@fall through to _frame2
+	moveq r2,#IRQ_APU	@mode 0 with IRQs on: set the flag
+	movne r2,#0
+	b 0f
 _frame2:
+	mov r2,#0
+0:
+	@A $4015 read on the very cycle of this clock still sees the old length
+	@status, and the frame IRQ flag is set again on the next cycle too: keep
+	@both, with the time, for _4015r.
+	ldrb_ r1,sq1_length
+	movs r1,r1
+	orrne r2,r2,#0x01
+	ldrb_ r1,sq2_length
+	movs r1,r1
+	orrne r2,r2,#0x02
+	ldrb_ r1,tri_length
+	movs r1,r1
+	orrne r2,r2,#0x04
+	ldrb_ r1,noise_length
+	movs r1,r1
+	orrne r2,r2,#0x08
+	strb_ r2,length_clock_status
+	ldr_ r1,frame_sequencer_timestamp
+	str_ r1,length_clock_timestamp
+	tst r2,#IRQ_APU
+	blne set_frame_irq
 	@square 1 length
 	ldrb_ r0,reg_4000
 	tst r0,#0x20
@@ -532,19 +555,23 @@ _frame1_b:
 	bl_long install_timeout_2
 	b_long _GO
 
-	global_func want_to_do_frame_irq
-want_to_do_frame_irq:
-	adrl_ r12,frame_irq_timeout
-	ldr_ r1,frame_sequencer_timestamp
-	add r2,r2,#12
-	adr r0,frame_irq_handler
-	b_long install_timeout_2
-
-frame_irq_handler:
+set_frame_irq:
+	@r1 = frame_sequencer_timestamp
 	ldrb_ r0,wantirq
 	orr r0,r0,#IRQ_APU
 	strb_ r0,wantirq
-	b_long CheckI
+	tst cycles,#CYC_I	@interrupts are off: CLI, PLP or RTI will check the flag
+	bxne lr
+	@The flag can be read at once, but the CPU takes the interrupt 5 cycles later
+	@(the last instruction before it must start 2 cycles after the flag is set,
+	@and $4015 reads happen 3 cycles after the start of their instruction)
+	add r1,r1,#5*3
+	adr r0,frame_irq_handler
+	adrl_ r12,frame_irq_timeout
+	b_long install_timeout_2
+
+frame_irq_handler:
+	b_long check_irq
 	
 
 
@@ -1191,9 +1218,19 @@ _4017w:
 @------------------------------------------------------------------------------
 @DO NOT TOUCH R12 (addy), it needs to be preserved for Read-Modify-Write instructions
 _4015r:
+	@time since the last length counter clock
+	ldr_ r2,cycles_to_run
+	sub r2,r2,cycles,asr#CYC_SHIFT
+	ldr_ r1,timestamp
+	add r2,r2,r1
+	ldr_ r1,length_clock_timestamp
+	sub r2,r2,r1
 	ldrb_ r0,wantirq
+	cmp r2,#2*3
+	bls 1f
 	bic r1,r0,#IRQ_APU  @clear APU frame irq, but not DMC irq
 	strb_ r1,wantirq
+0:
 	and r0,r0,#0xC0
 	
 	ldrb_ r1,sq1_length
@@ -1208,13 +1245,28 @@ _4015r:
 	ldrb_ r1,noise_length
 	movs r1,r1
 	orrne r0,r0,#0x08
-	
+2:	
 	@DMC status
 	ldr_ r1,dmc_length_counter
 	movs r1,r1
 	orrne r0,r0,#0x10
 	
 	bx lr
+1:
+	@Read within 2 cycles of the clock.  The frame IRQ flag is set on 3 cycles
+	@in a row, so reading it now doesn't clear it.
+	ldrb_ r1,length_clock_status
+	tst r1,#IRQ_APU
+	biceq r1,r0,#IRQ_APU
+	streqb_ r1,wantirq
+	cmp r2,#1*3
+	bhi 0b
+	@On the cycle of the clock itself, the length counters haven't changed yet
+	and r0,r0,#0xC0
+	ldrb_ r1,length_clock_status
+	and r1,r1,#0x0F
+	orr r0,r0,r1
+	b 2b
 
 @        Square 1/Square 2
 @
@@ -1651,9 +1703,11 @@ _dmc_length_counter: .word 0
 
 _dmc_remaining_bits: .byte 0
 _dmc_extra_byte: .byte 0
-	.byte 0,0
+_length_clock_status: .byte 0	@$4015 bits 0-3 before the last length clock, bit 6 if it set the frame IRQ flag
+	.byte 0
 	
-	.word 0,0
+_length_clock_timestamp: .word 0
+	.word 0
 
 
 .global _dmc_last_timestamp
