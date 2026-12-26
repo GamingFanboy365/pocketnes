@@ -3513,7 +3513,8 @@ dma_W:	@(4014)		sprite DMA transfer
 	mov r1,#1
 	strb_ r1,nesoamdirty
 	
-	and r1,r0,#0xe0
+	ands r1,r0,#0xe0
+	andeq r0,r0,#0x07		@$0800-$1FFF mirror the 2KB of RAM
 	ldr addy,[m6502_mmap,r1,lsr#3]
 	and r0,r0,#0xff
 	add r1,addy,r0,lsl#8	@addy=DMA source
