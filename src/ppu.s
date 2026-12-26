@@ -1854,7 +1854,6 @@ canary2_fail:
 	ldmfd sp!,{pc}
 
 scale75:
-	stmfd sp!,{r10,lr}
 	@r7 = src_xy, r8 = src_dispcnt, r9 = src_bg0cnt
 	@r4 = dest_xy (8B/line), r5 = dest_dispcnt (2B/line), r6 = dest_bg0cnt (4B/line)
 	@r11 = S (NES scanline), r12 = S-D
@@ -1869,7 +1868,8 @@ scale75:
 	ldr_ r6,dma3buff
 	
 	mov r12,r11
-	add r10,r4,#160*8  @dma0buff + 160 * 8
+	add r0,r4,#160*8  @dma0buff + 160 * 8
+	stmfd sp!,{r0,lr}	@(on the stack: r10 is globalptr, the loop needs it)
 	
 	add r8,r8,r11,lsl#1
 	add r9,r9,r11,lsl#1
@@ -2748,10 +2748,11 @@ scale75_even_loop:
 	subs r3,r3,#1
 	bpl 0b
 
-	cmp r4,r10
+	ldr r0,[sp]			@end of dma0buff
+	cmp r4,r0
 	blt scale75_even_loop
 scale75_exit:
-	ldmfd sp!,{r10,pc}
+	ldmfd sp!,{r0,pc}
 
 check_spr_scale_mode:
 	ldr r0,=_scaling
