@@ -70,12 +70,16 @@ mmc3_init_code:		@(mapper 37 runs this after its own .word table)
 	ldr r0,=mmc3_screen_on
 	str_ r0,screen_on_hook1
 	ldr r0,=mmc3_set_next_timeout
-	str_ r0,screen_off_hook2
 	str_ r0,screen_on_hook2
-	@(PPU_reset puts the normal $2000 handler back)
+	ldr r0,=mmc3_screen_off
+	str_ r0,screen_off_hook2
+	@PPU register writes that can clock the counter (PPU_reset puts the normal
+	@handlers back, turn_screen_on takes over $2006)
 	ldr r1,=PPU_write_tbl
 	ldr r0,=mmc3_ctrl0_W
 	str r0,[r1,#0*4]
+	ldr r0,=mmc3_vmaddr_W
+	str r0,[r1,#6*4]
 	
 	ldr r0,=mmc3_ntsc_pal_reset
 	str_ r0,ntsc_pal_reset_hook
@@ -375,6 +379,37 @@ mmc3_ctrl0_tables:
 	bl_long ctrl0_W
 	ldmfd sp!,{lr}
 	b_long mmc3_set_next_timeout
+@----------------------------------------------------------------------------
+mmc3_screen_off:	@screen_off_hook2: the PPU address bus goes back to the VRAM address
+@----------------------------------------------------------------------------
+	ldr r1,=PPU_write_tbl
+	ldr r0,=mmc3_vmaddr_W
+	str r0,[r1,#6*4]
+	@the last fetches were from the background's pattern table: if that is $0000
+	@and bit 12 of the VRAM address (fine Y) is set, A12 rises
+	ldr_ r0,vramaddr
+	tst r0,#0x1000
+	ldrneb_ r0,ppuctrl0
+	eorne r0,r0,#0x10
+	tstne r0,#0x10
+	beq 0f
+	stmfd sp!,{lr}
+	bl mmc3_clock_now
+	ldmfd sp!,{lr}
+0:
+	b_long mmc3_set_next_timeout	@(cancels it)
+mmc3_a12_rises:		@second $2006 write, takes A12 from 0 to 1
+	stmfd sp!,{lr}
+	bl_long vmaddr_W_screen_off
+	ldmfd sp!,{lr}
+mmc3_clock_now:		@clock the counter once
+	ldr_ r1,cycles_to_run
+	sub r1,r1,cycles,asr#CYC_SHIFT
+	ldr_ r2,timestamp
+	add r2,r2,r1
+	str_ r2,last_mmc3_timestamp
+	mov r0,#1
+	b_long mmc3_clock_irq_entry
 
 mmc3_ntsc_pal_reset:
 	@eq = NTSC
@@ -397,6 +432,22 @@ mmc3_timeout_handler:
 	bl run_mmc3
 	bl mmc3_set_next_timeout
 	b _GO  @@
+
+	.pushsection .vram1, "ax", %progbits
+@----------------------------------------------------------------------------
+mmc3_vmaddr_W:	@$2006 while the screen is off (turn_screen_on installs the normal one)
+@----------------------------------------------------------------------------
+	ldrb_ r1,toggle
+	cmp r1,#0
+	beq_long vmaddr_W_screen_off		@first write: only changes loopy_t
+	ldrb_ r1,loopy_t+1
+	ldr_ r2,vramaddr
+	bic r1,r1,r2,lsr#8
+	tst r1,#0x10
+	beq_long vmaddr_W_screen_off		@A12 doesn't go from 0 to 1
+	b_long mmc3_a12_rises
+	.pool
+	.popsection
 
 	.pushsection .text, "ax", %progbits
 mmc3_screen_on:

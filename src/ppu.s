@@ -135,6 +135,7 @@
 	.global wtop
 	.global gammavalue
 	global_func ctrl0_W
+	global_func vmaddr_W_screen_off
 	.global PPU_write_tbl
 	global_func ctrl1_W
 	global_func newX
