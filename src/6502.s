@@ -1845,7 +1845,7 @@ CPU_reset:	@called by loadcart (r0-r9 are free to use)
 	mov m6502_a,#0
 	mov m6502_x,#0
 	mov m6502_y,#0
-	mov m6502_nz,#0
+	mov m6502_nz,#1			@N=0, Z=0: P=$34 at power-on
 	adr_ m6502_mmap,memmap_tbl
 	ldr r0,=NES_RAM+0x100
 	str_ r0,m6502_s		@S=0xFD (0x100-3)

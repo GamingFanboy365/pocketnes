@@ -264,7 +264,7 @@ dobnehack:
 	beq bnehack_dey
 	cmp r0,#0xE8
 	beq bnehack_inx
-	cmp r0,#0xE8
+	cmp r0,#0xC8
 	bne 5f
 bnehack_iny:  @TESTME
 	@negate iterations and subtract 1
