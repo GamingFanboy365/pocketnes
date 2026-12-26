@@ -19,9 +19,10 @@
 @   $8000-$DFFF: the MMC3 registers, at swapped addresses and with the bank
 @     select index scrambled; submapper 1 (Boogerman) scrambles differently.
 @     $E000/$E001 are the normal MMC3 IRQ registers.
-@ The MMC3 code in map4.s does the work.  Not emulated: the MMC3A IRQ quirk
-@ (latch 0 disables the IRQ, which Aladdin relies on); a change of the CHR
-@ outer bit applies from the next CHR bank write.
+@ The MMC3 code in map4.s does the work, with the first MMC3 revision's IRQ:
+@ latch 0 gives one IRQ after a reload through $C001, not one on every line
+@ (Aladdin relies on it).  Not emulated: a change of the CHR outer bit applies
+@ from the next CHR bank write.
 
  cmd	= mapperdata+4		@shared with map4.s (the real, unscrambled index)
  bank0	= mapperdata+5		@shared with map4.s (MMC3 R6)
@@ -29,6 +30,8 @@
  m114_prg = mapperdata+11	@$6000
  m114_chr = mapperdata+12	@$6001
  m114_sub = mapperdata+13	@submapper
+ m114_reload = mapperdata+14	@$C001 was written and no clock has used it yet
+ irq_counter = mapperdata+0	@shared with map4.s
 
 @----------------------------------------------------------------------------
 mapper114init:
@@ -48,6 +51,7 @@ mapper114init:
 	mov r0,#0
 	strb_ r0,m114_prg
 	strb_ r0,m114_chr
+	strb_ r0,m114_reload
 	mov r0,#1
 	strb_ r0,m114_r7
 	ldmfd sp!,{pc}
@@ -79,9 +83,15 @@ h_mirror:	@MMC3 $A000
 	tst r0,#1
 	b_long mirror2V_
 h_latch:	@MMC3 $C000
+	ldrb_ r1,irq_counter
+	movs r1,r1
+	movne r1,#0
+	strneb_ r1,m114_reload	@a clock has reloaded the counter already
 	bic addy,addy,#1
 	b_long mmc3_write2
 h_reload:	@MMC3 $C001
+	mov r1,#1
+	strb_ r1,m114_reload
 	orr addy,addy,#1
 	b_long mmc3_write2
 h_select:	@MMC3 $8000

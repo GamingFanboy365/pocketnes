@@ -44,6 +44,7 @@
  bankadd = mapperdata+7
  usescramble = mapperdata+8
  lastchr = mapperdata+9
+ m114_reload = mapperdata+14	@(map114.s)
 
  mmc3_spr_subtract = mapperdata + 16
  mmc3_bg_subtract = mapperdata + 20
@@ -411,6 +412,19 @@ mmc3_clock_now:		@clock the counter once
 	mov r0,#1
 	b_long mmc3_clock_irq_entry
 
+mmc3_latch_zero:	@the counter was 0 and is reloaded with 0.  r1 = irq_enable
+	@Most MMC3s raise an IRQ on every such clock.  The first revision (MMC3A, on
+	@mapper 114) only does if $C001 asked for the reload.
+	ldrb_ r0,mapper_number
+	cmp r0,#114
+	bne_long mmc3_reached_zero
+	ldrb_ r0,m114_reload
+	movs r0,r0
+	bxeq lr
+	mov r0,#0
+	strb_ r0,m114_reload
+	b_long mmc3_reached_zero
+
 mmc3_ntsc_pal_reset:
 	@eq = NTSC
 	@lt = PAL
@@ -564,6 +578,7 @@ mmc3_clock_irq_entry:
 	strb_ addy,irq_counter
 	bhi 2f
 @reached zero
+mmc3_reached_zero:
 3:@	ldrb r0,irq_enable
 	tst r1,#1
 	beq 2f
@@ -587,7 +602,7 @@ mmc3_clock_irq_entry:
 	addne r2,r2,#1		@for tengen RAMBO
 	strb_ r2,irq_counter
 	movs r2,r2
-	beq 3b
+	beq_long mmc3_latch_zero
 	
 @	@TEST, if breakpoint hits, something is wrong
 @	subs r0,r0,#1
