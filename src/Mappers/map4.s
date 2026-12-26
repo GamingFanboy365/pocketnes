@@ -312,12 +312,11 @@ write2:		@C000-C001
 mmc3_write2:
 @----------------------------------------------------------------------------
 	tst addy,#1
-	streqb_ r0,irq_latch
-	bxeq lr
-	movne r0,#0
-	strneb_ r0,irq_counter
+	beq mmc3_latch_W
+	mov r0,#0
+	strb_ r0,irq_counter
 	
-	@???
+mmc3_restart_timeout:	@schedule the next clock (or zero) from now
 	ldr_ r1,cycles_to_run
 	sub r1,r1,cycles,asr#CYC_SHIFT
 	ldr_ r2,timestamp
@@ -330,13 +329,27 @@ write3:		@E000-E001
 mmc3_write3:
 @----------------------------------------------------------------------------
 	ands r0,addy,#1
+	bne mmc3_irq_enable_W
 	strb_ r0,irq_enable
-	bxne lr
 	ldrb_ r0,wantirq
 	bic r0,r0,#IRQ_MAPPER
 	strb_ r0,wantirq
 	bx lr
 
+
+	@With the counter and latch at 0 and the IRQ disabled nothing can happen, so
+	@mmc3_set_next_timeout schedules nothing.  A new latch value or enabling the
+	@IRQ (which then comes on every clock) has to start it again.
+mmc3_latch_W:		@$C000
+	ldr_ r1,countdown	@(counter, latch, enable)
+	strb_ r0,irq_latch
+	b 0f
+mmc3_irq_enable_W:	@$E001
+	ldr_ r1,countdown
+	strb_ r0,irq_enable
+0:	bics r1,r1,#0xFF000000
+	bxne lr
+	b mmc3_restart_timeout
 
 	.pushsection .text, "ax", %progbits
 mmc3_ntsc_pal_reset:
@@ -472,8 +485,9 @@ mmc3_clock_irq_entry:
 	cmp r2,#0
 	beq 1f
 	subs addy,r2,r0
+	movlo addy,#0		@(late: don't wrap around)
 	strb_ addy,irq_counter
-	bne 2f
+	bhi 2f
 @reached zero
 3:@	ldrb r0,irq_enable
 	tst r1,#1
