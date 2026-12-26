@@ -28,6 +28,7 @@
 	global_func mapper_irq_handler
 	global_func mmc3_timeout_handler
 	global_func mmc3_screen_on
+	global_func mmc3_screen_off
 	
 	@IMPORT empty_io_w_hook
 

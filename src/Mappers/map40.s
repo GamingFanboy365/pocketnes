@@ -9,6 +9,7 @@
 
 	global_func mapper40init
 	global_func mapper40_restore
+	global_func m40_handler
 
 @ Mapper 40 (NTDEC 2722): the Disk System's Super Mario Bros. 2 (The Lost
 @ Levels) converted to a cartridge.  $6000-$7FFF is PRG ROM bank 6,

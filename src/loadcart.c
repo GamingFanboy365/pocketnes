@@ -769,11 +769,11 @@ void init_cache(u8* nes_header, int called_from)
 		assign_chr_pages(_vrombase,0,chr_entries);
 		if (comptype==0 && vrompages>0)
 		{
-			bigchr_setup(_vrombase,chr_entries);	//more than 256K of CHR?
+			bigchr_setup(_vrombase,chr_entries,called_from==0);	//more than 256K of CHR?
 		}
 		else
 		{
-			bigchr_setup(NULL,0);
+			bigchr_setup(NULL,0,0);
 		}
 		
 		if (comptype==2)

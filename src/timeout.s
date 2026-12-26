@@ -1174,6 +1174,10 @@ HandlersTable:
 	.word mmc3_screen_on
 	.word Mapper163HalfScreenHandler
 	.word mapper_73_handler	@(new entries go at the end, to keep savestate indexes)
+	.word mmc3_screen_off
+	.word m40_handler
+	@Every timeout handler and hook must be here: one that isn't goes into savestates
+	@as an address, and they crash in the next version.
 HandlersTableEnd:
  HandlersTableSize = (HandlersTableEnd  - HandlersTable) / 4
 @ HandlersTableSize = 31
@@ -1184,6 +1188,11 @@ ForgottenHandlers:
 	.word 0x0800A0BC, dmc_handler
 	.word 0x06003D80, mmc3_screen_on
 	.word 0x06003D60, mmc3_screen_on
+	.word 0x0800E610, m40_handler	@2026-11-30
+	.word 0x0800E634, m40_handler	@2026-11-25
+	.word 0x0800E638, m40_handler	@2026-11-26, 2026-11-26b
+	.word 0x0800E66C, m40_handler	@2026-12-26
+	.word 0x0800E6FC, m40_handler	@2026-12-26b
 	.word 0xFFFFFFFF
 
 	.endif
