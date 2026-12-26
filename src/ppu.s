@@ -136,6 +136,8 @@
 	.global wtop_scaled6_8
 	.global gammavalue
 	global_func ctrl0_W
+	global_func vmaddr_W_screen_off
+	.global PPU_write_tbl
 	global_func ctrl1_W
 	global_func newX
 	global_func newY
@@ -564,6 +566,8 @@ PPU_reset:	@called with CPU reset
 	str r0,[r1],#4
 	ldr r0,=vmaddr_W_screen_off
 	str r0,[r1],#4
+	ldr r0,=ctrl0_W		@(MMC3 has its own)
+	str r0,[r1,#-7*4]
 
 @	bl reset_buffers
 	
