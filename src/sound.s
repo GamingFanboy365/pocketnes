@@ -409,6 +409,7 @@ _frame2:
 	ldrb_ r1,noise_length
 	movs r1,r1
 	orrne r2,r2,#0x08
+	orr r2,r2,#0x80		@tells _4015r to check
 	strb_ r2,length_clock_status
 	ldr_ r1,frame_sequencer_timestamp
 	str_ r1,length_clock_timestamp
@@ -1282,20 +1283,17 @@ _4017w:
 @$4015   if-d nt21   DMC IRQ, frame IRQ, length counter statuses
 @------------------------------------------------------------------------------
 @DO NOT TOUCH R12 (addy), it needs to be preserved for Read-Modify-Write instructions
+@(The usual path is in VRAM, where code runs faster than in ROM: some programs
+@poll this register.)
+	.pushsection .vram1, "ax", %progbits
 _4015r:
-	@time since the last length counter clock
-	ldr_ r2,cycles_to_run
-	sub r2,r2,cycles,asr#CYC_SHIFT
-	ldr_ r1,timestamp
-	add r2,r2,r1
-	ldr_ r1,length_clock_timestamp
-	sub r2,r2,r1
+	ldrb_ r1,length_clock_status
 	ldrb_ r0,wantirq
-	cmp r2,#2*3
-	bls 1f
+	tst r1,#0x80		@first read since a length counter clock?
+	bne_long _4015r_check
 	bic r1,r0,#IRQ_APU  @clear APU frame irq, but not DMC irq
 	strb_ r1,wantirq
-0:
+_4015r_length:
 	and r0,r0,#0xC0
 	
 	ldrb_ r1,sq1_length
@@ -1310,28 +1308,45 @@ _4015r:
 	ldrb_ r1,noise_length
 	movs r1,r1
 	orrne r0,r0,#0x08
-2:	
+_4015r_dmc:
 	@DMC status
 	ldr_ r1,dmc_length_counter
 	movs r1,r1
 	orrne r0,r0,#0x10
 	
 	bx lr
+	.popsection
+
+_4015r_check:
+	@r0 = wantirq
+	ldr_ r2,cycles_to_run
+	sub r2,r2,cycles,asr#CYC_SHIFT
+	ldr_ r1,timestamp
+	add r2,r2,r1
+	ldr_ r1,length_clock_timestamp
+	sub r2,r2,r1
+	ldrb_ r1,length_clock_status
+	cmp r2,#2*3
+	bls 1f
+	bic r1,r1,#0x80		@later reads don't need this check
+	strb_ r1,length_clock_status
+	bic r1,r0,#IRQ_APU
+	strb_ r1,wantirq
+	b_long _4015r_length
 1:
 	@Read within 2 cycles of the clock.  The frame IRQ flag is set on 3 cycles
 	@in a row, so reading it now doesn't clear it.
-	ldrb_ r1,length_clock_status
 	tst r1,#IRQ_APU
 	biceq r1,r0,#IRQ_APU
 	streqb_ r1,wantirq
 	cmp r2,#1*3
-	bhi 0b
+	bhi_long _4015r_length
 	@On the cycle of the clock itself, the length counters haven't changed yet
 	and r0,r0,#0xC0
 	ldrb_ r1,length_clock_status
 	and r1,r1,#0x0F
 	orr r0,r0,r1
-	b 2b
+	b_long _4015r_dmc
 
 @        Square 1/Square 2
 @
@@ -1768,7 +1783,7 @@ _dmc_length_counter: .word 0
 
 _dmc_remaining_bits: .byte 0
 _dmc_extra_byte: .byte 0
-_length_clock_status: .byte 0	@$4015 bits 0-3 before the last length clock, bit 6 if it set the frame IRQ flag
+_length_clock_status: .byte 0	@$4015 bits 0-3 before the last length clock, bit 6 if it set the frame IRQ flag, bit 7 until a later $4015 read
 	.byte 0
 	
 _length_clock_timestamp: .word 0

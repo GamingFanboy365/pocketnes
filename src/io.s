@@ -329,7 +329,7 @@ empty_io_w_hook:
 	.word empty_W
 
 
-.pushsection .vram1, "ax", %progbits
+.pushsection .text, "ax", %progbits	@(once a frame, VRAM is for code that needs speed)
 
 dulr2rldu: .byte 0x00,0x80,0x40,0xc0, 0x10,0x90,0x50,0xd0, 0x20,0xa0,0x60,0xe0, 0x30,0xb0,0x70,0xf0
 ssba2ssab: .byte 0x00,0x02,0x01,0x03, 0x04,0x06,0x05,0x07, 0x08,0x0a,0x09,0x0b, 0x0c,0xe0,0xd0,0x0f
@@ -397,7 +397,9 @@ no4scr:
 	strneb_ r0,joy1state
 	ands r0,r0,#0		@Z=1
 	mov pc,r6
+.popsection
 
+.pushsection .vram1, "ax", %progbits
 @----------------------------------------------------------------------------
 joy0_W:		@4016
 @----------------------------------------------------------------------------
