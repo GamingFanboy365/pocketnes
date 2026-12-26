@@ -41,7 +41,7 @@ Additions:
 
 - Added banked CHR-RAM (up to 32KB, four 8KB banks) for mappers 28 and 30. The live bank stays in the emulator's normal 8KB CHR-RAM, and the other banks are kept in otherwise unused GBA VRAM; switching banks swaps them and re-renders the tiles. Savestates only store the live bank.
 
-- Added support for CHR ROM larger than 256KB (up to 2MB), for any mapper. PocketNES stores CHR page numbers in single bytes, so large CHR ROMs now use 8-bit "virtual" page numbers that are assigned on demand and recycled when they run out (src/bigchr.c, src/chrram.s). Savestates for these games may show wrong graphics until the game next switches CHR banks.
+- Added support for CHR ROM larger than 256KB (up to 2MB), for any mapper. PocketNES stores CHR page numbers in single bytes, so large CHR ROMs now use 8-bit "virtual" page numbers that are assigned on demand and recycled when they run out (src/bigchr.c, src/chrram.s). Savestates hold the real page numbers since 2026-12-26c (below).
 
 - Added playback of direct $4011 writes ("raw PCM"), which games use for digitized voices and drums by writing samples to the DMC's DAC from a timed CPU loop. Before, these were ignored, so the "Lights, camera, Action 52!" intro and similar clips were silent. Each write is queued with its timestamp and played back through the GBA's DirectSound channel at about 21 kHz, about 30ms behind the game (src/dac.s). Playback follows the emulation speed, so when a game's sample loop is more than PocketNES can run at full speed, the clip plays slightly slower and lower rather than breaking up (the Action 52 intro runs at about 98% with the faster wait states below). Matches Mesen2's output for the Action 52 intro.
 
@@ -100,9 +100,23 @@ Additions:
   - The build stops if IWRAM leaves less than 384 bytes for the stack (src/gba_cart_my.ld).
   - builder.py pads each game to a multiple of 16 bytes, because the GBA can't read unaligned words.
 
-- Implemented Mapper 90 (J.Y. Company, the same chip as mapper 211 with ordinary nametables). Tested on: Aladdin (Hummer Team), which showed a black screen before and now plays its first level, with working savestates. Other mapper 90 games are untested; what mapper 211 doesn't emulate is missing here too (src/Mappers/map211.s).
+- Implemented Mapper 90 (J.Y. Company, the same chip as mapper 211 with ordinary nametables), which showed a black screen before. Tested on: Aladdin (Hummer Team), Super Mario World (first castle) and Mortal Kombat II Special (two rounds of a fight), all with working savestates. What mapper 211 doesn't emulate is missing here too (src/Mappers/map211.s).
 
 - Fixed Aladdin (Super Game, mapper 114) hanging on a gray screen after the title. It relies on the first MMC3 revision, where a timer value of 0 gives one interrupt instead of one on every line. It now plays, and savestates work (src/Mappers/map114.s, map4.s).
+
+- Fixed savestates that stopped working after an update or a restart:
+  - The Lost Levels (mapper 40): a savestate held an address inside PocketNES, so loading it in another version crashed or reset the game. States made since 2026-11-25 are converted when they load (src/timeout.s).
+  - Games with more than 256KB of CHR ROM, such as 110-in-1, came back with the wrong graphics after loading a state. Ones saved by older versions can still look wrong until the game switches its graphics (src/bigchr.c).
+
+- Fixed wrong tiles in games with more than 256KB of CHR ROM since the Sangokushi II update (PR 14): when PocketNES reused a page number, it cleared only 7 of the 32 entries of its cache of decoded tiles. In Mortal Kombat II Special the health bars were drawn with pieces of the fighters (src/bigchr.c).
+
+- MMC3 (mapper 4 and its relatives): the scanline counter starts again after a counter value of 0, follows pattern table changes in $2000 during the frame, and is clocked by $2006 writes with the screen off. In these cases interrupts could stay away, and split screens with them (src/Mappers/map4.s, src/ppu.s).
+
+- Sound, checked with the public APU test ROMs: a repeated fading note starts at full volume at once instead of staying nearly silent for up to 62 ms; one-byte DMC samples raise their interrupt or loop; the frame interrupt, the frame counter's start and its PAL steps, and $4015 reads have the NES's timing (src/sound.s).
+
+- CPU, checked with the public CPU test ROMs: added the unstable unofficial opcodes ($8B, $93, $9B, $9C, $9E, $9F, $AB, $BB), which ran as one-byte NOPs so that their operands ran as code; the automatic speed hacks no longer skip a wait loop that an interrupt has just ended; one more instruction runs between CLI or PLP and a waiting interrupt; the status register is $34 at power-on (src/6502.s, src/speedhack_asm.s, src/new_speed_hack.c).
+
+- Graphics: the scaled display modes choose the lines they blend from the right setting again. Since PR 14 they read it from the $4011 sample queue, and L+Select did nothing. Also fixed: the sprite address ($2003) is only reset by drawing, not at every vblank; $3000-$3EFF mirrors the nametables correctly; and sprite DMA works from the RAM mirrors at $0800-$1FFF. Buffers from PR 14 that could overwrite part of a large compressed game have memory of their own (src/ppu.s, src/cart.s).
 
 To-do: mappers not implemented yet. Board names and example games come from each mapper's page on the NESdev wiki.
 
