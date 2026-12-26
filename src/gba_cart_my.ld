@@ -263,6 +263,8 @@ SECTIONS
 	}>iwram = 0xff
 
 	__iwram_overlay_end = . ;
+	/* The stack is above this, up to 0x03007F00, and needs the room. */
+	ASSERT(__iwram_overlay_end <= 0x03007D80, "IWRAM is too full: less than 384 bytes left for the stack")
 	__ewram_lma = __iwram_overlay_lma + (__iwram_overlay_end - __iwram_overlay_start) ;
 
 	__iheap_start = . ;

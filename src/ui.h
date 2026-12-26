@@ -102,7 +102,7 @@ void scrolll(int f);
 void scrollr(void);
 void swapAB(void);
 void display(void);
-void flickset(void);
+void picposset(void);
 void autostateset(void);
 void autostateset2(void);
 void nextregion(void);

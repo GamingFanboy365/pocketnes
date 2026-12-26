@@ -1152,6 +1152,7 @@ void writeconfig()
 	j = stime & 0x3;							//store current autosleep time
 	j |= (autostate & 0x3)<<5;					//store current autostate setting
 	j |= ((flicker & 0x1)^1)<<4;				//store current flicker setting
+	j |= ((16-wtop_scaled6_8)>>2)<<2;			//store picture position (bits 2-3)
 	if (cfg->misc !=j)
 	{
 		cfg->misc = j;
@@ -1233,6 +1234,7 @@ void readconfig() {
 		stime = i & 0x3;						//restore autosleep time
 		autostate = (i & 0x60)>>5;				//restore autostate setting
 		flicker = ((i & 0x10)^0x10)>>4;			//restore flicker setting
+		wtop_scaled6_8 = 16-(i & 0x0C);			//restore picture position
 		*cfg=*cfg2;
 	}
 	else

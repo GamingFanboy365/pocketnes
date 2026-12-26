@@ -279,6 +279,7 @@ void C_entry()
 	
 	#if SAVE
 		readconfig();
+		spriteinit();	//again: the display settings may have changed
 	#endif
 	rommenu();
 }

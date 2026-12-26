@@ -19,6 +19,10 @@
 - CHR-RAM tiles: the 4 bytes between `dirty_tiles` (512 bytes) and `dirty_rows` must stay 0; they end `storetileloop` (`ppu.s`) after tile 511. Fill the two arrays separately, never as one block, and not from an interrupt: set `redraw_all_tiles` instead. CHR-RAM games without banks need BG slot 0 = $0000 and slot 1 = $1000 (`loadcart_asm` reserves them). Both rules were broken by PR 14 and stopped Castlevania and Life Force from working, so always include CHR-RAM games (mapper 2) in regression runs, with a savestate load.
 - Many files use CRLF line endings (`cart.s`, `ppu.s`, `6502.s`, `loadcart.c` …). Keep them CRLF when editing.
 
+- Save data and headers are read through casts to other types all over `sram.c`, so keep `-fno-strict-aliasing` in the Makefiles: without it settings changed in the first session on an empty save were lost.
+- `windowtop_scaled6_8` (16, or 12/8/4 with the "Picture" setting) is the NES line at the top of the scaled picture. Anything that turns NES lines into GBA lines must use it, not a fixed 16 or 12, and it must stay a multiple of 4.
+- `docs/GBA-HARDWARE-CHECKLIST.md`: go through it before a release and after changes to start-up, linker script, save code, interrupts or build flags. Its "this port" file names are another project's; here they are `gba_crt0_my.s`, `waitcnt.s`, `gba_cart_my.ld` and gbafix in the Makefile. Test start-up with RAM, VRAM and I/O registers filled with junk, DMA and timers running, as a flash cart menu can leave them.
+
 ## Testing
 - mGBA (libmgba) runs `pocketnes.gba` headlessly; Mesen2 is the reference NES emulator for side-by-side screenshots (it supports far more mappers than FCEUX). Running Mesen2 2.1.1 headlessly (`Mesen --testrunner ROM script.lua` under `xvfb-run`) needed:
   - `~/.config/Mesen2/settings.json` present, or it opens a setup wizard: `{"Debug":{"ScriptWindow":{"AllowIoOsAccess":true}},"Nes":{"Port1":{"Type":"NesController"}}}` (Lua file I/O and a controller on port 1).

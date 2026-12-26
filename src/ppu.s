@@ -133,6 +133,7 @@
 	.global ppustate
 	global_func writeBG
 	.global wtop
+	.global wtop_scaled6_8
 	.global gammavalue
 	global_func ctrl0_W
 	global_func ctrl1_W
@@ -3004,11 +3005,14 @@ run_palette:
 	mov r4,#0			@32-bit accumulator to avoid byte writes
 	bcc run_palette_unscaled
 	@scaled
+	ldrb_ r5,windowtop_scaled6_8
+	sub r5,r5,r5,lsr#2
+	add r5,r5,#1	@normally 12 (screen clips at 16), but subtract 1 extra scanline
 0:
 	ldrb r3,[r2,#-1]!
 	add r3,r3,r3,lsl#1
 	mov r3,r3,lsr#2
-	subs r3,r3,#13 @normally 12 (screen clips at 16), but subtract 1 extra scanline
+	subs r3,r3,r5
 	movle r3,#0
 	cmp r3,#SCREEN_HEIGHT-1
 	movge r3,#SCREEN_HEIGHT-1

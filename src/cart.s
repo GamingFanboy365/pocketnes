@@ -1805,6 +1805,9 @@ bg_reload_prepare_vblank:
 	sub r6,r7,#0x80			@dma_bg_reload_queue_ext
 	ldrb_ r8,emuflags+1
 	ldrb_ r9,windowtop
+	ldrb_ r0,windowtop_scaled6_8
+	cmp r8,#SCALED
+	subhs r9,r0,r0,lsr#2		@scaled: 12, or less if the picture was moved down
 1:
 	ldrb r0,[r6,#0]			@slot
 	ldrb r1,[r6,#1]			@prev_end (NES scanline)
@@ -1813,14 +1816,14 @@ bg_reload_prepare_vblank:
 	@Convert r1 (prev_end) and r2 (start_line) to GBA scanline
 	cmp r8,#SCALED
 	bcc 2f
-	@Scaled: gba = (nes * 3) >> 2 - 12
+	@Scaled: gba = (nes * 3) >> 2 - r9
 	add r1,r1,r1,lsl#1
 	mov r1,r1,lsr#2
-	subs r1,r1,#12
+	subs r1,r1,r9
 	movlt r1,#0
 	add r2,r2,r2,lsl#1
 	mov r2,r2,lsr#2
-	subs r2,r2,#12
+	subs r2,r2,r9
 	movlt r2,#0
 	b 3f
 2:
