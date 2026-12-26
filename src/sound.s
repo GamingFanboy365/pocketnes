@@ -254,6 +254,8 @@ tri_off:
 
 frame_sequencer_handler:
 	@envelopes and triangle linear counter are clocked every apu frame
+	@The first clock after a write to the length register restarts the envelope
+	@at 15 (and plays it), and doesn't count towards its first step.
 
 	@sq1 envelope
 	ldrb_ r0,reg_4000
@@ -265,7 +267,7 @@ frame_sequencer_handler:
 	strb_ zero_byte,reg_4003_written
 	strb_ r2,sq1_env_delay
 	mov r1,#0x0F
-	strb_ r1,sq1_env
+	b 1f
 0:
 	ldrb_ r12,sq1_env_delay
 	subs r12,r12,#1
@@ -279,6 +281,7 @@ frame_sequencer_handler:
 	beq 0f
 	sub r1,r1,#1
 	and r1,r1,#0x0F
+1:
 	strb_ r1,sq1_env
 
 	@volume may change
@@ -296,7 +299,7 @@ frame_sequencer_handler:
 	strb_ zero_byte,reg_4007_written
 	strb_ r2,sq2_env_delay
 	mov r1,#0x0F
-	strb_ r1,sq2_env
+	b 1f
 0:
 	ldrb_ r12,sq2_env_delay
 	subs r12,r12,#1
@@ -310,6 +313,7 @@ frame_sequencer_handler:
 	beq 0f
 	sub r1,r1,#1
 	and r1,r1,#0x0F
+1:
 	strb_ r1,sq2_env
 
 	@volume may change
@@ -327,7 +331,7 @@ frame_sequencer_handler:
 	strb_ zero_byte,reg_400F_written
 	strb_ r2,noise_env_delay
 	mov r1,#0x0F
-	strb_ r1,noise_env
+	b 1f
 0:
 	ldrb_ r12,noise_env_delay
 	subs r12,r12,#1
@@ -341,6 +345,7 @@ frame_sequencer_handler:
 	beq 0f
 	sub r1,r1,#1
 	and r1,r1,#0x0F
+1:
 	strb_ r1,noise_env
 
 	@volume may change
