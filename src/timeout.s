@@ -427,7 +427,6 @@ stat_R_suppressvbl:
 
 vblank_handler:
 	bic cycles,cycles,#BRANCH
-	strb_ m6502_a,oam_addr
 	
 @	ldr_ r1,timestamp
 	sub r2,r1,#1

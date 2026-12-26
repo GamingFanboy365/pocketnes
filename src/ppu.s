@@ -530,6 +530,7 @@ PPU_reset:	@called with CPU reset
 	strb_ r0,ppuctrl0	@NMI off
 	strb_ r0,ppuctrl1	@screen off
 	strb_ r0,inside_vblank
+	strb_ r0,oam_addr
 
 	@might get rid of these, throw them into the master reset code
 	str_ r0,screen_off_hook1
@@ -2407,6 +2408,9 @@ turn_screen_off:
 	bxne lr
 
 	stmfd sp!,{r3,r4,r5,lr}
+	
+	@rendering leaves OAMADDR at 0 (with the screen off it keeps its value)
+	strb_ m6502_a,oam_addr
 	
 	@call the MMC3 screen-off hook if it exists
 	ldr_ r0,screen_off_hook1
