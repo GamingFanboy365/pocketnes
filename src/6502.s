@@ -264,10 +264,11 @@ _28:@   PLP
 	pop8 r0
 	decodeP
 	sub cycles,cycles,#4*3*CYCLE
-	b check_irq
-@	fetch 4
-
-@todo: fix instruction to pass CLI latency test
+	movs r0,r0,lsr#3		@C = I flag.  Many games leave an IRQ
+	ldrlob_ r0,wantirq		@pending with I set, keep that fast.
+	rsbccs r0,r0,#0			@C clear if one is pending
+	ldrcc pc,=irq_after_cli		@allowed after one more instruction
+	fetch 0
 
 @----------------------------------------------------------------------------
 _29:@   AND #$nn
@@ -379,8 +380,6 @@ _40:@   RTI
 	b check_irq			@Fixes Dragon Quest
 @	fetch 6
 
-@todo: fix instruction to pass CLI latency test
-
 	.pushsection .text, "ax", %progbits
 @----------------------------------------------------------------------------
 _41:@   EOR ($nn,X)
@@ -490,15 +489,51 @@ _56:@   LSR $nn,X
 	doZIXf
 	opLSR_c
 	fetch_c 6
+	.pushsection .text, "ax", %progbits
 @----------------------------------------------------------------------------
 _58:@   CLI
 @----------------------------------------------------------------------------
 	bic cycles,cycles,#CYC_I
-	sub cycles,cycles,#2*3*CYCLE	@???
-	b check_irq			@Fixes Dragon Quest
-@	fetch 2
+	sub cycles,cycles,#2*3*CYCLE
+	ldrb_ r0,wantirq		@Fixes Dragon Quest
+	movs r0,r0
+	bne irq_after_cli
+	fetch 0
 
-@todo: fix instruction to pass CLI latency test
+@----------------------------------------------------------------------------
+irq_after_cli:
+@----------------------------------------------------------------------------
+	@An IRQ is pending after CLI or PLP.  They change the I flag too late
+	@for the CPU's own check, so one more instruction runs before the IRQ,
+	@even if that one is SEI.  Run it with the cycles used up: the timeout
+	@installed here comes right after it.  (I is clear here.)
+	ldr_ r1,cli_irq_next
+	cmp r1,#1			@(0 or 1: not in the queue)
+	bhi 1f				@this was that instruction, the timeout is due
+	ldr_ r1,timestamp
+	ldr_ r0,cycles_to_run
+	add r1,r1,r0
+	sub r1,r1,cycles,asr#CYC_SHIFT	@now
+	sub r1,r1,#1
+	adr r0,cli_irq_handler
+	adrl_ r12,cli_irq_timeout
+	bl_long install_timeout_2
+	ldrb r0,[m6502_pc],#1
+	ldr pc,[m6502_optbl,r0,lsl#2]
+
+cli_irq_handler:
+	ldrb_ r0,wantirq
+	movs r0,r0
+	beq 1f
+	tst cycles,#CYC_I
+	beq 0f
+	ldrb r0,[m6502_pc,#-1]
+	cmp r0,#0x78			@SEI or PLP: also too late to stop it
+	cmpne r0,#0x28
+	bne 1f
+0:	b_long irq6502
+1:	b_long _GO
+	.popsection
 
 @----------------------------------------------------------------------------
 _59:@   EOR $nnnn,Y
@@ -1209,11 +1244,13 @@ _F6:@   INC $nn,X
 	doZIXf
 	opINC
 	fetch 6
+	.pushsection .text, "ax", %progbits
 @----------------------------------------------------------------------------
 _F8:@   SED
 @----------------------------------------------------------------------------
 	orr cycles,cycles,#CYC_D
 	fetch 2
+	.popsection
 @----------------------------------------------------------------------------
 _F9:@   SBC $nnnn,Y
 @----------------------------------------------------------------------------
@@ -1383,11 +1420,6 @@ _B3:@   LAX ($nn),Y   ;illegal instruction used by Super Cars
 	opLOAD m6502_a
 	mov m6502_x,m6502_a
 	fetch 5
-
-sram_W2_instruction_save32:
- 		nop
-sram_W2_instruction_save64:
-		add r1,r1,#0x8000
 
 @----------------------------------------------------------------------------
 _CB:@	AXS #nn          ;CMP+DEX  X=(X AND A)-nn
@@ -1716,6 +1748,98 @@ _BF:@	LAX $nnnn,Y
 	doAIY_PAGECROSS
 	opLAX
 	fetch 4
+	.pool
+
+@----------------------------------------------------------------------------
+@Unstable unofficial opcodes, as most consoles run them.  What matters most is
+@that they skip their operand: it used to run as an opcode, and could hang.
+@----------------------------------------------------------------------------
+@----------------------------------------------------------------------------
+_AB:@	LXA #$nn		;A = X = #$nn (called ATX in the test ROMs)
+@----------------------------------------------------------------------------
+	doIMM
+	opLAX
+	fetch 2
+@----------------------------------------------------------------------------
+_8B:@	XAA #$nn		;A = (A or $EE) and X and #$nn
+@----------------------------------------------------------------------------
+	orr m6502_a,m6502_a,#0xEE000000
+	and m6502_a,m6502_a,m6502_x
+	doIMM
+	opAND
+	fetch 2
+@----------------------------------------------------------------------------
+_BB:@	LAS $nnnn,Y		;A = X = S = [$nnnn+Y] and S
+@----------------------------------------------------------------------------
+	doAIY_PAGECROSS
+	readmemabs
+	ldrb_ r1,m6502_s
+	and r0,r0,r1
+	strb_ r0,m6502_s
+	mov m6502_a,r0,lsl#24
+	mov m6502_x,m6502_a
+	mov m6502_nz,m6502_a,asr#24		@NZ
+	fetch 4
+
+@These store register AND (high byte of the base address + 1).  If the index
+@crosses a page, that value replaces the high byte of the address too.
+.macro opSH index		@in: addy=base low byte, r1=base high byte, r0=register
+	add r2,r1,#1
+	and r0,r0,r2
+	add addy,addy,\index,lsr#24
+	tst addy,#0x100
+	movne r1,r0
+	and addy,addy,#0xFF
+	orr addy,addy,r1,lsl#8
+	writememabs
+.endm
+@----------------------------------------------------------------------------
+_93:@	AHX ($nn),Y		;A and X
+@----------------------------------------------------------------------------
+	ldrb r0,[m6502_pc],#1
+	ldrb addy,[cpu_zpage,r0]
+	add r0,r0,#1
+	and r0,r0,#0xFF
+	ldrb r1,[cpu_zpage,r0]
+	and r0,m6502_a,m6502_x
+	mov r0,r0,lsr#24
+	opSH m6502_y
+	fetch 6
+@----------------------------------------------------------------------------
+_9B:@	TAS $nnnn,Y		;S = A and X, then stores S
+@----------------------------------------------------------------------------
+	and r0,m6502_a,m6502_x
+	mov r0,r0,lsr#24
+	strb_ r0,m6502_s
+	@continues with AHX
+@----------------------------------------------------------------------------
+_9F:@	AHX $nnnn,Y		;A and X
+@----------------------------------------------------------------------------
+	and r0,m6502_a,m6502_x
+	mov r0,r0,lsr#24
+	b sh_absy
+@----------------------------------------------------------------------------
+_9E:@	SHX $nnnn,Y		;X
+@----------------------------------------------------------------------------
+	mov r0,m6502_x,lsr#24
+sh_absy:
+	ldrb addy,[m6502_pc],#1
+	ldrb r1,[m6502_pc],#1
+	opSH m6502_y
+	fetch 5
+@----------------------------------------------------------------------------
+_9C:@	SHY $nnnn,X		;Y
+@----------------------------------------------------------------------------
+	mov r0,m6502_y,lsr#24
+	ldrb addy,[m6502_pc],#1
+	ldrb r1,[m6502_pc],#1
+	opSH m6502_x
+	fetch 5
+
+sram_W2_instruction_save32:
+ 		nop
+sram_W2_instruction_save64:
+		add r1,r1,#0x8000
 
 
 @----------------------------------------------------------------------------
@@ -1758,7 +1882,7 @@ CPU_reset:	@called by loadcart (r0-r9 are free to use)
 	mov m6502_a,#0
 	mov m6502_x,#0
 	mov m6502_y,#0
-	mov m6502_nz,#0
+	mov m6502_nz,#1			@N=0, Z=0: P=$34 at power-on
 	adr_ m6502_mmap,memmap_tbl
 	ldr r0,=NES_RAM+0x100
 	str_ r0,m6502_s		@S=0xFD (0x100-3)
@@ -2039,10 +2163,10 @@ op_table:
 	.word _50,_51,_xx,_53,_x4,_55,_56,_57,_58,_59,_EA,_5B,_xC,_5D,_5E,_5F
 	.word _60,_61,_xx,_63,_x3,_65,_66,_67,_68,_69,_6A,_6B,_6C,_6D,_6E,_6F
 	.word _70,_71,_xx,_73,_x4,_75,_76,_77,_78,_79,_EA,_7B,_xC,_7D,_7E,_7F
-	.word _x2,_81,_x2,_83,_84,_85,_86,_87,_88,_x2,_8A,_xx,_8C,_8D,_8E,_8F
-	.word _90,_91,_xx,_xx,_94,_95,_96,_97,_98,_99,_9A,_xx,_xx,_9D,_xx,_xx
-	.word _A0,_A1,_A2,_A3,_A4,_A5,_A6,_A7,_A8,_A9,_AA,_xx,_AC,_AD,_AE,_AF
-	.word _B0,_B1,_xx,_B3,_B4,_B5,_B6,_B7,_B8,_B9,_BA,_xx,_BC,_BD,_BE,_BF
+	.word _x2,_81,_x2,_83,_84,_85,_86,_87,_88,_x2,_8A,_8B,_8C,_8D,_8E,_8F
+	.word _90,_91,_xx,_93,_94,_95,_96,_97,_98,_99,_9A,_9B,_9C,_9D,_9E,_9F
+	.word _A0,_A1,_A2,_A3,_A4,_A5,_A6,_A7,_A8,_A9,_AA,_AB,_AC,_AD,_AE,_AF
+	.word _B0,_B1,_xx,_B3,_B4,_B5,_B6,_B7,_B8,_B9,_BA,_BB,_BC,_BD,_BE,_BF
 	.word _C0,_C1,_x2,_C3,_C4,_C5,_C6,_C7,_C8,_C9,_CA,_CB,_CC,_CD,_CE,_CF
 	.word _D0,_D1,_xx,_D3,_x4,_D5,_D6,_D7,_D8,_D9,_EA,_DB,_xC,_DD,_DE,_DF
 	.word _E0,_E1,_x2,_E3,_E4,_E5,_E6,_E7,_E8,_E9,_EA,_E9,_EC,_ED,_EE,_EF

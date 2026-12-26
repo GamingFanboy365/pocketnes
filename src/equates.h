@@ -861,11 +861,11 @@ _m_ ,4
  _m_ screen_on_hook2,4
  _m_ ntsc_pal_reset_hook,4
 
- _m_ pcmirqbakup,4
- _m_ pcmirqcount,4
+ _m_ cli_irq_timeout,4
+ _m_ cli_irq_timestamp,4
+ _m_ cli_irq_next,4
 
  _m_ cyclesperframe,4
- _m_ cyclesperscanline,4
  _m_ timestamp_div,4
  _m_ scroll_threshhold_value,4
  _m_ vblank_time,4
