@@ -1251,13 +1251,14 @@ _ntsc_pal_reset_hook: .word 0
 
 TimeoutStateEnd:
 
-@these aren't used yet
-_pcmirqbakup: .word 0
-_pcmirqcount: .word 0
+@For an IRQ pending at CLI (irq_after_cli, 6502.s).  Not saved: it is only in the
+@queue for one instruction, and always runs before the menu can open.
+_cli_irq_timeout: .word 0
+_cli_irq_timestamp: .word 0
+_cli_irq_next: .word 0
 
 @These are part of NTSC/PAL differences, so they are not saved.
 _cyclesperframe: .word 0
-_cyclesperscanline: .word 0
 _timestamp_div: .word 0
 _scroll_threshhold_value: .word 0
 _vblank_time: .word 0

@@ -264,10 +264,11 @@ _28:@   PLP
 	pop8 r0
 	decodeP
 	sub cycles,cycles,#4*3*CYCLE
-	b check_irq
-@	fetch 4
-
-@todo: fix instruction to pass CLI latency test
+	movs r0,r0,lsr#3		@C = I flag.  Many games leave an IRQ
+	ldrlob_ r0,wantirq		@pending with I set, keep that fast.
+	rsbccs r0,r0,#0			@C clear if one is pending
+	ldrcc pc,=irq_after_cli		@allowed after one more instruction
+	fetch 0
 
 @----------------------------------------------------------------------------
 _29:@   AND #$nn
@@ -379,8 +380,6 @@ _40:@   RTI
 	b check_irq			@Fixes Dragon Quest
 @	fetch 6
 
-@todo: fix instruction to pass CLI latency test
-
 	.pushsection .text, "ax", %progbits
 @----------------------------------------------------------------------------
 _41:@   EOR ($nn,X)
@@ -490,15 +489,51 @@ _56:@   LSR $nn,X
 	doZIXf
 	opLSR_c
 	fetch_c 6
+	.pushsection .text, "ax", %progbits
 @----------------------------------------------------------------------------
 _58:@   CLI
 @----------------------------------------------------------------------------
 	bic cycles,cycles,#CYC_I
-	sub cycles,cycles,#2*3*CYCLE	@???
-	b check_irq			@Fixes Dragon Quest
-@	fetch 2
+	sub cycles,cycles,#2*3*CYCLE
+	ldrb_ r0,wantirq		@Fixes Dragon Quest
+	movs r0,r0
+	bne irq_after_cli
+	fetch 0
 
-@todo: fix instruction to pass CLI latency test
+@----------------------------------------------------------------------------
+irq_after_cli:
+@----------------------------------------------------------------------------
+	@An IRQ is pending after CLI or PLP.  They change the I flag too late
+	@for the CPU's own check, so one more instruction runs before the IRQ,
+	@even if that one is SEI.  Run it with the cycles used up: the timeout
+	@installed here comes right after it.  (I is clear here.)
+	ldr_ r1,cli_irq_next
+	cmp r1,#1			@(0 or 1: not in the queue)
+	bhi 1f				@this was that instruction, the timeout is due
+	ldr_ r1,timestamp
+	ldr_ r0,cycles_to_run
+	add r1,r1,r0
+	sub r1,r1,cycles,asr#CYC_SHIFT	@now
+	sub r1,r1,#1
+	adr r0,cli_irq_handler
+	adrl_ r12,cli_irq_timeout
+	bl_long install_timeout_2
+	ldrb r0,[m6502_pc],#1
+	ldr pc,[m6502_optbl,r0,lsl#2]
+
+cli_irq_handler:
+	ldrb_ r0,wantirq
+	movs r0,r0
+	beq 1f
+	tst cycles,#CYC_I
+	beq 0f
+	ldrb r0,[m6502_pc,#-1]
+	cmp r0,#0x78			@SEI or PLP: also too late to stop it
+	cmpne r0,#0x28
+	bne 1f
+0:	b_long irq6502
+1:	b_long _GO
+	.popsection
 
 @----------------------------------------------------------------------------
 _59:@   EOR $nnnn,Y
@@ -1209,11 +1244,13 @@ _F6:@   INC $nn,X
 	doZIXf
 	opINC
 	fetch 6
+	.pushsection .text, "ax", %progbits
 @----------------------------------------------------------------------------
 _F8:@   SED
 @----------------------------------------------------------------------------
 	orr cycles,cycles,#CYC_D
 	fetch 2
+	.popsection
 @----------------------------------------------------------------------------
 _F9:@   SBC $nnnn,Y
 @----------------------------------------------------------------------------
