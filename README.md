@@ -86,6 +86,10 @@ Additions:
 
 - Fixed a crash in the middle of play that the $4011 sample playback could cause (reported on the forum for The Lost Levels after a while of play, mostly from World 2 on; reproduced in World 3-2 of the mapper 40 version and in 1-2 of the All-Stars port). When the queue of $4011 writes ran empty, the refill marked the next write as far in the future, but tested whether a write was due with a signed compare that overflows for a quarter of the time the playback clock takes to wrap around. In that window the refill read on past the end of the queue for ever, and each sound timer interrupt started another refill on top of it until the stack ran into the emulator's variables and the GBA jumped to garbage. A savestate made after that point kept the damaged state. The refill now tests the sign of the difference, which works across the wrap, and the sound timer interrupt is masked while its own handler runs, so a refill that ever runs long can't stack up. Neither change takes any more IWRAM.
 
+- Fixed games without CHR ROM (their graphics are in CHR-RAM) crashing at boot or showing garbage since the Sangokushi II update (PR 14, 2026-11-25): Castlevania no longer booted (reported on the forum by AaronZ), and Life Force, the 240p Test Suite and others broke the same way. When the scaling mode or the NES sprite size changed, PocketNES marked all 512 tiles to be drawn again but wrote 32 bytes too many, which removed the marker that ends the tile update loop, so the loop ran on through other memory (src/ppu.s, check_spr_scale_mode). Castlevania itself hasn't been tested yet; Life Force, which uses the same kind of cartridge, plays correctly again.
+
+- Fixed the background turning to garbage after loading a savestate in games without CHR ROM, also since PR 14: the two pattern tables could end up in each other's place (src/cart.s, loadcart_asm).
+
 To-do: mappers not implemented yet. Board names and example games come from each mapper's page on the NESdev wiki.
 
 | Mapper | Board / chip | Example games | Notes |

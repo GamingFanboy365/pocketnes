@@ -385,18 +385,18 @@ loadcart_asm: @called from C
 	bl_long bg_reload_reset
 @	bl_long chr01234567_
 
-	ldr_ r4,nes_chr_map
-	ldr_ r5,nes_chr_map+4
-@	str r4,old_chr_map
-@	str r4,new_chr_map
-@	str r5,old_chr_map+4
-@	str r5,new_chr_map+4
-
-	ldr_ r2,vrommask		@if vromsize=0
-	tst r2,#0x80000000
-	bpl lc2
-	str_ r4,agb_bg_map		@setup BG map so it won't change
+	@CHR-RAM without banks: the tile drawing code (ppu.s) always puts $0000-$0FFF in BG
+	@slot 0 and $1000-$1FFF in slot 1, so give those groups their slots now.  If they
+	@were handed out on demand, a savestate whose BG is at $1000 would get slot 0.
+	ldrb_ r2,bankable_vrom
+	movs r2,r2
+	bne lc2
+	ldr r4,=0x03020100
+	ldr r5,=0x07060504
+	str_ r4,agb_bg_map
 	str_ r5,agb_bg_map+4
+	ldr r0,=0x0c080400		@slot 0 newest ... slot 3 oldest
+	str_ r0,bg_recent
 lc2:
 	mov m6502_pc,#0		@(eliminates any encodePC errors during mapper*init)
 	str_ m6502_pc,lastbank
