@@ -2759,7 +2759,9 @@ scale75_even_loop:
 scale75_exit:
 	ldmfd sp!,{r0,pc}
 
-check_spr_scale_mode:
+.pushsection .text, "ax", %progbits
+ .align
+check_spr_scale_mode:	@(once a frame, in vblank)  changes r0-r2
 	ldr r0,=_scaling
 	ldrb r0,[r0]
 	and r0,r0,#3
@@ -2780,11 +2782,18 @@ check_spr_scale_mode:
 	str r0,[r1,#4]
 	str r0,[r1,#8]
 	str r0,[r1,#12]
-	ldr r1,=_agb_real_bg_map
-	str r0,[r1,#0]
-	str r0,[r1,#4]
-	str r0,[r1,#8]
-	str r0,[r1,#12]
+	@MMC2/MMC4 and MMC5 extended attributes (display_bg patched, map9.s and map5.s) draw
+	@the BG tiles themselves, whatever the sprite size: forgetting the pages here would
+	@load page $FE over them.
+	ldr r1,=display_bg
+	ldr r1,[r1]
+	ldr r2,=0xE51FF004	@ldr pc,[pc,#-4]
+	cmp r1,r2
+	ldrne r1,=_agb_real_bg_map
+	strne r0,[r1,#0]
+	strne r0,[r1,#4]
+	strne r0,[r1,#8]
+	strne r0,[r1,#12]
 	ldr r1,=bg_reload_state
 	mov r2,#0
 	strb r2,[r1,#95]
@@ -2799,6 +2808,8 @@ check_spr_scale_mode:
 	strb r0,[r1]
 	strb_ r0,okay_to_run_nes_chr_update_this_frame
 	bx lr
+ .pool
+.popsection
 
 
 
