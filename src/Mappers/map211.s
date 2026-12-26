@@ -8,10 +8,13 @@
 #include "../6502mac.h"
 
 	global_func mapper211init
+	global_func mapper90init
 
 @ Mapper 211: J.Y. Company ASIC (Tiny Toon Adventures 6 and other J.Y.
-@ games), per the NESdev wiki and Mesen2.  Mappers 90 and 209 are the same
-@ chip with different nametable wiring; only 211 is enabled for now.
+@ games), and mapper 90 (Aladdin, Super Mario World ...), per the NESdev wiki
+@ and Mesen2.  They are the same chip with different nametable wiring: 90 only
+@ has the four standard layouts, picked by $D001 bits 0-1.  Mapper 209 can
+@ switch between the two and isn't enabled.
 @
 @ $8000-$8003: PRG banks.  $D000 bits 0-1 select 32K/16K/8K/8K-reversed
 @   modes, bit 2 makes the last bank switchable through $8003.
@@ -44,9 +47,19 @@
  JY_REGS_SIZE = 20		@jy_chrlo, jy_chrhi, jy_ntlo (EWRAM, below)
 
 @----------------------------------------------------------------------------
+mapper90init:
+@----------------------------------------------------------------------------
+	.word write89,writeAB,writeCD,void
+	mov r0,#1
+	b jy_init
+@----------------------------------------------------------------------------
 mapper211init:
 @----------------------------------------------------------------------------
 	.word write89,writeAB,writeCD,void
+	mov r0,#0
+jy_init:
+	ldr r1,=jy_simple_nt
+	str r0,[r1]
 	stmfd sp!,{lr}
 	bl_long mmc3_init_code		@MMC3 scanline IRQ hooks
 
@@ -383,6 +396,19 @@ sync_chr:
 @----------------------------------------------------------------------------
 sync_mirror:	@CIRAM page per nametable from $B000-$B003 bit 0
 @----------------------------------------------------------------------------
+	ldr r2,=jy_simple_nt
+	ldr r2,[r2]
+	movs r2,r2
+	beq 2f
+	@mapper 90: $D001 bits 0-1 = vertical, horizontal, all page 0, all page 1
+	ldrb_ r0,jy_d001
+	and r1,r0,#3
+	cmp r1,#1
+	blo 1f
+	beq 3f
+	ands r0,r0,#1		@Z set: page 0
+	b_long mirror1_
+2:
 	ldr r2,=jy_ntlo
 	ldrb r0,[r2,#0]
 	and r1,r0,#1
@@ -404,6 +430,7 @@ sync_mirror:	@CIRAM page per nametable from $B000-$B003 bit 0
 	cmp r0,#1
 	cmpne r0,#2
 	beq 1f
+3:
 	cmp r0,r0		@Z set: horizontal
 	b_long mirror2H_
 1:
@@ -421,3 +448,4 @@ jy_regs:
 jy_chrlo:	.space 8
 jy_chrhi:	.space 8
 jy_ntlo:	.space 4
+jy_simple_nt:	.space 4	@1 = mapper 90 (set at init, not cleared with the registers)

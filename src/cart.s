@@ -193,6 +193,7 @@ mappertbl:
 	.byte 87
 	.byte 88
     .byte 89
+	.byte 90
 	.byte 92
 	.byte 93
 	.byte 94
@@ -297,6 +298,7 @@ mappertbl2:
 	.word mapper87init	@87
 	.word mapper88init	@88
     .word mapper89init	@89
+	.word mapper90init	@90
 	.word mapper92init	@92
 	.word mapper93init	@93
 	.word mapper94init	@94
