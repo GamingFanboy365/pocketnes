@@ -26,13 +26,18 @@ This makes `play_me.gba`, which you can copy to a flash cart or open in a GBA em
 | L or R | Scroll the picture up and down in the unscaled display mode |
 | Hold Select while starting | Use the slowest cartridge timing, for a flash cart that misbehaves |
 
-If a status bar is cut off at the top, open the menu and choose Display, then Picture, to move the picture 4, 8 or 12 lines lower.
+If a status bar is cut off at the top, open the menu and choose Display, then Picture, to move the picture 4, 8 or 12 lines lower. If text is cut off at the left, change Sideways to move the picture 4 or 8 pixels right. The same amount is then lost on the other side.
 
 ## Additions
 
 The full technical notes are in [docs/CHANGELOG.md](docs/CHANGELOG.md).
 
-### Latest version: 2026-12-26d
+### Latest version: 2026-12-26e
+
+- Sprites line up with the background in the default display mode. They were drawn a line too high, and big ones could come out uneven, such as the item box in *Castlevania*.
+- New "Sideways" setting, for games whose text is cut off at the left.
+
+From 2026-12-26 to 2026-12-26d:
 
 - *Mike Tyson's Punch-Out!!*: the scoreboard, crowd and ropes no longer turn to junk in the demo fight, or after changing the Display setting during a fight.
 - Games without CHR ROM, such as *Castlevania* and *Life Force*, work again. They had been broken since 2026-11-25.
@@ -90,7 +95,7 @@ These mapper numbers are supported in total: 0, 1, 2, 3, 4, 5, 7, 9, 10, 11, 15,
 ## Known limitations
 
 - Testing is done in the mGBA emulator, with [Mesen2](https://github.com/SourMesen/Mesen2) as the reference. Reports from real hardware are welcome.
-- The NES picture is 256 pixels wide and the GBA screen is 240, so 8 pixels are cut off at each side.
+- The NES picture is 256 pixels wide and the GBA screen is 240, so 16 pixels are always cut off: 8 at each side, or more on the right with the Sideways setting.
 - *SimCity* runs at about 85-95% of full speed.
 - MMC5's extra sound channels, split screen and fill mode aren't emulated.
 - Mapper 30 flash saving isn't emulated.

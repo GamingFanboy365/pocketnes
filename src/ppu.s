@@ -134,6 +134,7 @@
 	global_func writeBG
 	.global wtop
 	.global wtop_scaled6_8
+	.global screen_left_
 	.global gammavalue
 	global_func ctrl0_W
 	global_func vmaddr_W_screen_off
@@ -1861,7 +1862,7 @@ canary2_fail:
 scale75:
 	@r7 = src_xy, r8 = src_dispcnt, r9 = src_bg0cnt
 	@r4 = dest_xy (8B/line), r5 = dest_dispcnt (2B/line), r6 = dest_bg0cnt (4B/line)
-	@r11 = S (NES scanline), r12 = S-D
+	@r11 = S (NES scanline), r12 = (S-D)<<16 + X offset
 	ldrb_ r11,windowtop_scaled6_8
 	
 	ldr_ r7,dmascrollbuff
@@ -1872,7 +1873,11 @@ scale75:
 	ldr_ r5,dma1buff
 	ldr_ r6,dma3buff
 	
-	mov r12,r11
+	@r12: added to the scroll values: (S-D)<<16, and the X scroll (which has SCREEN_LEFT
+	@in it, so this can't borrow) less the pixels the picture was moved right
+	ldrb_ r12,screen_left
+	sub r12,r12,#SCREEN_LEFT
+	add r12,r12,r11,lsl#16
 	add r0,r4,#160*8  @dma0buff + 160 * 8
 	stmfd sp!,{r0,lr}	@(on the stack: r10 is globalptr, the loop needs it)
 	
@@ -2721,17 +2726,17 @@ scale75_even_loop:
 	mov r3,#2
 0:
 	ldr r0,[r7,r11,lsl#2]
-	add r0,r0,r12,lsl#16	@r0 = BG0 scroll (HOFS0 | VOFS0<<16)
+	add r0,r0,r12		@r0 = BG0 scroll (HOFS0 | VOFS0<<16)
 	ldrh lr,[r9]			@lr = BG0CNT for BG0
 
 	cmp r3,r2
 	addeq r11,r11,#1
-	addeq r12,r12,#1
+	addeq r12,r12,#0x10000
 	addeq r8,r8,#2
 	addeq r9,r9,#2
 
 	ldr r1,[r7,r11,lsl#2]
-	add r1,r1,r12,lsl#16	@r1 = BG1 scroll (HOFS1 | VOFS1<<16)
+	add r1,r1,r12		@r1 = BG1 scroll (HOFS1 | VOFS1<<16)
 	sub r1,r1,r0
 	cmp r1,#0x00010000
 	addeq r1,r0,#0x00010000	@normal consecutive scanlines: blend BG0 (S+k) and BG1 (S+k+1)
@@ -2867,12 +2872,15 @@ vblunscaled:
 @copy to scaled buffers instead of using directly
 	ldrb_ r0,windowtop
 	add r1,r1,r0,lsl#2		@(unscaled)
+	ldrb_ r8,screen_left
+	sub r8,r8,#SCREEN_LEFT
+	add r8,r8,r0,lsl#16
 vbl6:
 	ldmia r1!,{r4-r7}
-	add r4,r4,r0,lsl#16
-	add r5,r5,r0,lsl#16
-	add r6,r6,r0,lsl#16
-	add r7,r7,r0,lsl#16
+	add r4,r4,r8
+	add r5,r5,r8
+	add r6,r6,r8
+	add r7,r7,r8
 	stmia r2!,{r4-r7}
 	cmp r2,r3
 	bmi vbl6
@@ -3777,9 +3785,9 @@ dm11:
 
 	ldrb r0,[r5,r0]			@y = scaled y
 
-	mov r1,#SCREEN_LEFT << 6		@add screen left, shifted value corrected later
+	ldrb_ r1,screen_left
 
-	subs r1,r3,r1,lsl#18	@Subtract X coordinate (ignoring rest of bits)
+	subs r1,r3,r1,lsl#24	@Subtract X coordinate (ignoring rest of bits)
 @#0x0c000000	@x-8
 	and r1,r1,#0xff000000	@mask only X coordinate
 	orr r0,r0,r1,lsr#8		@shift to GBA bit position
@@ -3841,9 +3849,9 @@ dm12:
 	subeq r0,r0,#1
 	andeq r0,r0,#0xff
 
-	mov r1,#SCREEN_LEFT << 6
+	ldrb_ r1,screen_left
 
-	subs r1,r3,r1,lsl#18
+	subs r1,r3,r1,lsl#24
 @#0x0c000000	@x-8
 	and r1,r1,#0xff000000
 	orr r0,r0,r1,lsr#8
@@ -4986,7 +4994,7 @@ _bankable_vrom:	.byte 0 @bankable_vrom
 _vram_page_mask: .byte 0 @vram_page_mask
 _vram_page_base: .byte 0 @vram_page_base
 wtop_scaled6_8: .byte 16 @windowtop_scaled6_8
-wtop_scaled7_8: .byte 0 @windowtop_scaled7_8
+screen_left_: .byte SCREEN_LEFT @screen_left
 
 	.if DIRTYTILES
 _recent_tiles:	.word RECENT_TILES1

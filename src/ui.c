@@ -110,7 +110,7 @@ const fptr fnlist2[]=
 
 const fptr fnlist3[]=
 {
-	display,picposset,brightset
+	display,picposset,picleftset,brightset
 	#if EDITFOLLOW
 	,followramtoggle,selectfollowaddress
 	#endif
@@ -190,6 +190,7 @@ const char *const hostname[]={"Crap","Prot","GBA","GBP","NDS"};
 const char *const ctrltxt[]={"1P","2P","1P+2P","Link2P","Link3P","Link4P"};
 const char *const disptxt[]={"Unscaled","Unscaled (Follow)","Scaled BG, Full OBJ","Scaled BG and OBJ"};
 const char *const picpostxt[]={"Normal","4 lines lower","8 lines lower","12 lines lower"};	//(scaled modes)
+const char *const piclefttxt[]={"Normal","4 pixels right","8 pixels right"};
 const char *const cntrtxt[]={"US (NTSC)","Europe (PAL)", "Dendy (Russia)", "Overclocked NTSC"};
 #if EDITFOLLOW
 const char *const followtxt[]={"Sprite","RAM"};
@@ -305,6 +306,7 @@ void drawui3()
 	drawtext(32,"      Display Settings",0);
 	print_2("Display: ",disptxt[scaling&3]);
 	print_2("Picture: ",picpostxt[(16-wtop_scaled6_8)>>2]);
+	print_2("Sideways: ",piclefttxt[(8-screen_left_)>>2]);
 	print_2("Gamma: ",brightxt[(int)gammavalue]);
 	#if EDITFOLLOW
 	print_2("Sprite Follow by: ",followtxt[(emuflags & 32)>>5]);		//MEMFOLLOW=32
@@ -746,6 +748,13 @@ void picposset()
 	wtop_scaled6_8=(wtop_scaled6_8-4)&0x0F;
 	if (wtop_scaled6_8==0) wtop_scaled6_8=16;
 	spriteinit();
+}
+
+//The NES picture is 256 pixels wide, the GBA's screen 240: 8 are cut off at each side.
+//Moving the picture right shows more of the left and less of the right.
+void picleftset()
+{
+	screen_left_=screen_left_ ? screen_left_-4 : 8;
 }
 
 void autostateset()

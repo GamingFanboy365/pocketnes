@@ -551,7 +551,7 @@ DISPCNTBUFF1	= 0
  _m_ vram_page_mask,1
  _m_ vram_page_base,1
  _m_ windowtop_scaled6_8,1
- _m_ windowtop_scaled7_8,1
+ _m_ screen_left,1	@NES pixels cut off at the left: 8, or less if the picture was moved right
 
 	.if DIRTYTILES
  _m_ recent_tiles,4

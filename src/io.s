@@ -126,11 +126,13 @@ si3:	strb r0,[r3],#1
 	ldmfd sp!,{r10,lr}
 	bx lr
 si1:
-	mov   r0,#0x00c00000		@0.75
 	ldrb_ r1,windowtop_scaled6_8	@top line of the picture: 16, or less if the player moved it down
 	sub r1,r1,r1,lsr#2		@*0.75
-	mvn r1,r1			@one line higher
+	mvn r1,r1			@one line higher: full size sprites, centred on their scaled size
+	cmp r0,#SCALED_SPRITES
+	addeq r1,r1,#1			@scaled sprites: level with the background
 	mov r1,r1,lsl#24
+	mov r0,#0x00c00000		@0.75
 	mov r10,#260			@entries (YSCALE_LOOKUP has room for 264)
 @	ldrhi r1,=0xeec00000		@-16*0.75 was 0xf5000000  ;FIXME: find good value for this
 si4:	mov r2,r1,lsr#24
